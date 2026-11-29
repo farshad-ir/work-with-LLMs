@@ -1531,6 +1531,69 @@ bool HasOpinionForLastCandle()
    return false;
 }
 
+bool ProcessSimulationSendNext()
+{
+   if(LastCandle <= 0)
+   {
+      Print("[SIMULATION] LastCandle is not initialized.");
+      return false;
+   }
+
+   // ساخت کندل H1 بعدی
+   if(!BuildCandleSeries(false, LastCandle, 0))
+   {
+      Print("[SIMULATION] Next candle construction failed.");
+      return false;
+   }
+
+   // ارسال کندل H1
+   if(!GoSend("h1Candles", Append))
+   {
+      Print("[SIMULATION] H1 candle append failed.");
+      return false;
+   }
+
+   // ارسال کندل H6 در صورت وجود
+   if(h6Candles != "")
+   {
+      if(!GoSend("h6Candles", Append))
+      {
+         Print("[SIMULATION] H6 candle append failed.");
+         return false;
+      }
+   }
+
+   // ساخت و ارسال SmallBoxهای جدید
+   SmallBoxRecord boxRecords[];
+
+   if(!BuildSmallBoxRecords(
+      false,
+      0,
+      BuiltLastCandle,
+      boxRecords
+   ))
+   {
+      Print("[SIMULATION] SmallBox construction failed.");
+      return false;
+   }
+
+   if(!SendSmallBoxRecords(boxRecords, Append))
+   {
+      Print("[SIMULATION] SmallBox append failed.");
+      return false;
+   }
+
+   // فقط پس از موفقیت تمام ارسال‌ها، LastCandle جلو می‌رود.
+   LastCandle = BuiltLastCandle;
+
+   Print(
+      "[SIMULATION] SEND-NEXT completed.",
+      " | LastCandle=",
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+   );
+
+   return true;
+}
 
 void Simulation()
 {
@@ -1539,8 +1602,12 @@ void Simulation()
 
    switch(SimulationState)
    {
+      // -----------------------------------------
+      // حالت اولیه
+      // -----------------------------------------
       case SIM_IDLE:
          return;
+
 
       // -----------------------------------------
       // اجرای مناظره اولیه
@@ -1557,37 +1624,119 @@ void Simulation()
 
          SimulationState = SIM_WAIT_INITIAL_OPINION;
 
-         Print("[SIMULATION] Initial debate completed. Waiting for initial opinion.");
+         Print(
+            "[SIMULATION] Initial debate completed.",
+            " Waiting for initial Opinion."
+         );
+
          return;
       }
 
+
       // -----------------------------------------
       // انتظار برای Opinion اولیه
-      // فعلاً فقط وضعیت را نگه می‌داریم.
-      // تشخیص Opinion را در مرحله بعد اضافه می‌کنیم.
       // -----------------------------------------
       case SIM_WAIT_INITIAL_OPINION:
       {
          if(!HasOpinionForLastCandle())
             return;
-      
+
          SimulationState = SIM_SEND_NEXT;
-      
-         Print("[SIMULATION] Initial Opinion confirmed. Moving to SEND-NEXT.");
-      
+
+         Print(
+            "[SIMULATION] Initial Opinion confirmed.",
+            " Remaining SEND-NEXT=",
+            RequestedSendNextCount
+         );
+
          return;
       }
 
+
+      // -----------------------------------------
+      // ارسال کندل بعدی
+      // -----------------------------------------
       case SIM_SEND_NEXT:
-         return;
+      {
+         if(RequestedSendNextCount <= 0)
+         {
+            SimulationState = SIM_FINISHED;
+            return;
+         }
 
+         if(!ProcessSimulationSendNext())
+            return;
+
+         SimulationState = SIM_START_DEBATE;
+
+         return;
+      }
+
+
+      // -----------------------------------------
+      // شروع مناظره کندل جاری
+      // -----------------------------------------
       case SIM_START_DEBATE:
-         return;
+      {
+         Print(
+            "[SIMULATION] Starting debate for candle ",
+            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+         );
 
+         if(!InitializeLLMDebate())
+         {
+            Print("[SIMULATION] Debate initialization failed.");
+            return;
+         }
+
+         SimulationState = SIM_WAIT_OPINION;
+
+         Print("[SIMULATION] Debate completed. Waiting for Opinion.");
+
+         return;
+      }
+
+
+      // -----------------------------------------
+      // انتظار برای Opinion کندل جاری
+      // -----------------------------------------
       case SIM_WAIT_OPINION:
-         return;
+      {
+         if(!HasOpinionForLastCandle())
+            return;
 
-      case SIM_FINISHED:
+         // فقط پس از تأیید Opinion شمارنده کم می‌شود.
+         RequestedSendNextCount--;
+
+         Print(
+            "[SIMULATION] Opinion confirmed.",
+            " | Remaining SEND-NEXT=",
+            RequestedSendNextCount
+         );
+
+         if(RequestedSendNextCount <= 0)
+         {
+            SimulationState = SIM_FINISHED;
+         }
+         else
+         {
+            SimulationState = SIM_SEND_NEXT;
+         }
+
          return;
+      }
+
+
+      // -----------------------------------------
+      // پایان شبیه‌سازی
+      // -----------------------------------------
+      case SIM_FINISHED:
+      {
+         Print("[SIMULATION] Historical simulation finished.");
+
+         SimulationPhase = false;
+
+         return;
+      }
    }
 }
