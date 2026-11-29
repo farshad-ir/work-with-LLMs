@@ -629,14 +629,13 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
 
         
         mads_result = None
-
-        if success:
+        
+        if success and payload.get("run_mads") is True:
             if _is_mt5_cancel_requested(client_id, request_id):
                 success = False
             else:
                 try:
                     mads_result = run_mads_debate()
-
                 except Exception as exc:
                     success = False
                     mads_result = {
