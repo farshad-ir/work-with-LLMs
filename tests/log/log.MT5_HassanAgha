@@ -539,12 +539,13 @@ void ReadLatestOpinion()
    if(latestId <= LastPrintedOpinionId || latestOpinion == "")
       return;
 
-   Print(
-      "[OPINION] ID=", latestId,
-      " | Symbol=", _Symbol,
-      " | Timeframe=H1",
-      " | Candle=", latestCandleReference,
-      " | Theory=", latestOpinion
+   m_log.Simulation(
+      "LATEST_OPINION_ARCHIVED | ID=" +
+      IntegerToString(latestId) +
+      " | Symbol=" + _Symbol +
+      " | Timeframe=H1" +
+      " | Candle=" + latestCandleReference +
+      " | Theory=" + latestOpinion
    );
 
    LastPrintedOpinionId = latestId;
@@ -849,7 +850,10 @@ void HandleCabinOrder()
             LastCandle = BuiltLastCandle;
          
             SimulationPhase = true;
-            SimulationState = SIM_INITIAL_DEBATE;
+            SetSimulationState(
+               SIM_INITIAL_DEBATE,
+               "TAKE-DATE completed; initial dataset is ready."
+            );
          }
    
       }
@@ -1533,9 +1537,6 @@ bool HasOpinionForLastCandle()
 
    if(candles.Size() == 0)
    {
-      m_log.Simulation(
-         "OPINION_CHECK_PENDING | No H1 candle record returned."
-      );
       return false;
    }
 
@@ -1543,9 +1544,6 @@ bool HasOpinionForLastCandle()
 
    if(candleId == "")
    {
-      m_log.Simulation(
-         "OPINION_CHECK_PENDING | Latest H1 candle ID is empty."
-      );
       return false;
    }
 
@@ -1610,12 +1608,6 @@ bool HasOpinionForLastCandle()
 
    }
 
-   m_log.Simulation(
-      "OPINION_CHECK_PENDING | No matching Opinion | CandleID=" +
-      candleId +
-      " | Symbol=" + _Symbol +
-      " | Timeframe=H1"
-   );
    
    return false;
 }
@@ -1717,7 +1709,7 @@ void Simulation()
             return;
          }
 
-         SimulationState = SIM_WAIT_INITIAL_OPINION;
+         SetSimulationState(SIM_WAIT_INITIAL_OPINION, "Initial debate started.");
 
          Print(
             "[SIMULATION] Initial debate completed.",
@@ -1739,7 +1731,7 @@ void Simulation()
             return;
          }
 
-         SimulationState = SIM_SEND_NEXT;
+         SetSimulationState(SIM_SEND_NEXT, "Initial Opinion confirmed.");
 
          Print(
             "[SIMULATION] Initial Opinion confirmed.",
@@ -1756,14 +1748,14 @@ void Simulation()
       {
          if(RequestedSendNextCount <= 0)
          {
-            SimulationState = SIM_FINISHED;
+            SetSimulationState(SIM_FINISHED, "Requested SEND-NEXT count reached zero.");
             return;
          }
 
          if(!ProcessSimulationSendNext())
             return;
 
-         SimulationState = SIM_START_DEBATE;
+         SetSimulationState(SIM_START_DEBATE, "Next candle appended.");
 
          return;
       }
@@ -1782,8 +1774,8 @@ void Simulation()
             Print("[SIMULATION] Debate initialization failed.");
             return;
          }
-
-         SimulationState = SIM_WAIT_OPINION;
+      
+         SetSimulationState(SIM_WAIT_OPINION, "Debate started for current candle.");
 
          Print("[SIMULATION] Debate completed. Waiting for Opinion.");
 
