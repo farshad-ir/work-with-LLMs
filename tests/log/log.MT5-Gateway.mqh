@@ -2205,7 +2205,7 @@ public:
          !GatewayEnsureFolder(m_tempDir) ||
          !GatewayEnsureFolder(m_receivedDir) ||
          !GatewayEnsureFolder(m_commandsDir) ||
-         !GatewayEnsureFolder(m_controlDir)) ||
+         !GatewayEnsureFolder(m_controlDir) ||
          !GatewayEnsureFolder(m_logDir))
       {
          Print("[GATEWAY] Cannot create storage directories.");
