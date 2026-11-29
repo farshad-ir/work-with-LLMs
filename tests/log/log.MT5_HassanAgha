@@ -87,7 +87,18 @@ struct SmallBoxRecord
 long LastPrintedOpinionId = 0;
 
 
+enum ENUM_SIMULATION_STATE
+{
+   SIM_IDLE,                  // شبیه‌سازی هنوز شروع نشده
+   SIM_INITIAL_DEBATE,        // شروع مناظره اولیه
+   SIM_WAIT_INITIAL_OPINION,  // انتظار برای Opinion اولیه
+   SIM_SEND_NEXT,             // ارسال کندل بعدی
+   SIM_START_DEBATE,          // شروع مناظره چرخه جاری
+   SIM_WAIT_OPINION,          // انتظار برای Opinion چرخه جاری
+   SIM_FINISHED               // پایان شبیه‌سازی
+};
 
+ENUM_SIMULATION_STATE SimulationState = SIM_IDLE;
 
 
 
