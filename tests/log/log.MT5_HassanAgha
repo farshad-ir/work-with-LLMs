@@ -1449,13 +1449,16 @@ bool HasOpinionForLastCandle()
       return false;
    }
 
-   CJAVal response;
+   CJAVal candleResponse;
 
-   if(!Gateway.ReadLastResponse(response))
+   if(!Gateway.ReadLastResponse(candleResponse))
+   {
+      Print("[SIMULATION] Cannot read H1 reference response.");
       return false;
+   }
 
    CJAVal candles =
-      response["payload"]["operation"]["result"]["records"];
+      candleResponse["payload"]["operation"]["result"]["records"];
 
    if(candles.Size() == 0)
       return false;
@@ -1491,11 +1494,16 @@ bool HasOpinionForLastCandle()
       return false;
    }
 
-   if(!Gateway.ReadLastResponse(response))
+   CJAVal opinionResponse;
+
+   if(!Gateway.ReadLastResponse(opinionResponse))
+   {
+      Print("[SIMULATION] Cannot read Opinion response.");
       return false;
+   }
 
    CJAVal opinions =
-      response["payload"]["operation"]["result"]["records"];
+      opinionResponse["payload"]["operation"]["result"]["records"];
 
    for(int i = 0; i < opinions.Size(); i++)
    {
