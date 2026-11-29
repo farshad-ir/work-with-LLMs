@@ -1625,21 +1625,21 @@ bool ProcessSimulationSendNext()
 
    if(LastCandle <= 0)
    {
-      Print("[SIMULATION] LastCandle is not initialized.");
+      m_log.Simulation("SEND_NEXT_FAILED | LastCandle is not initialized.");
       return false;
    }
 
    // ساخت کندل H1 بعدی
    if(!BuildCandleSeries(false, LastCandle, 0))
    {
-      Print("[SIMULATION] Next candle construction failed.");
+      m_log.Simulation("SEND_NEXT_FAILED | Next candle construction failed.");
       return false;
    }
 
    // ارسال کندل H1
    if(!GoSend("h1Candles", Append))
    {
-      Print("[SIMULATION] H1 candle append failed.");
+      m_log.Simulation("SEND_NEXT_FAILED | H1 candle append failed.");
       return false;
    }
 
@@ -1648,7 +1648,7 @@ bool ProcessSimulationSendNext()
    {
       if(!GoSend("h6Candles", Append))
       {
-         Print("[SIMULATION] H6 candle append failed.");
+         m_log.Simulation("SEND_NEXT_FAILED | H6 candle append failed.");
          return false;
       }
    }
@@ -1663,13 +1663,13 @@ bool ProcessSimulationSendNext()
       boxRecords
    ))
    {
-      Print("[SIMULATION] SmallBox construction failed.");
+      m_log.Simulation("SEND_NEXT_FAILED | SmallBox construction failed.");
       return false;
    }
 
    if(!SendSmallBoxRecords(boxRecords, Append))
    {
-      Print("[SIMULATION] SmallBox append failed.");
+      m_log.Simulation("SEND_NEXT_FAILED | SmallBox append failed.");
       return false;
    }
 
