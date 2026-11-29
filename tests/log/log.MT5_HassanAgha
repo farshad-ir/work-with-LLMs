@@ -486,7 +486,7 @@ void ReadLatestOpinion()
 
    if(!Gateway.ExecuteRequest(data))
    {
-      Print("[OPINION] Database request failed.");
+      m_log.Infrastructure("Opinions database request failed.");
       return;
    }
 
@@ -494,14 +494,14 @@ void ReadLatestOpinion()
 
    if(!Gateway.ReadLastResponse(response_1))
    {
-      Print("[OPINION] Cannot read database response.");
+      m_log.Infrastructure("Cannot read Opinions database response.");
       return;
    }
 
    if(response_1["payload"]["operation"]["command"].ToStr() != "SELA" ||
       response_1["payload"]["operation"]["result"]["table"].ToStr() != "Opinions")
    {
-      Print("[OPINION] Response does not belong to Opinions query.");
+      m_log.Infrastructure("Response does not belong to Opinions query.");
       return;
    }
 
@@ -1519,7 +1519,7 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ExecuteRequest(data))
    {
-      Print("[SIMULATION] H1 reference query failed.");
+      m_log.Infrastructure("H1 reference query failed.");
       return false;
    }
 
@@ -1527,7 +1527,7 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ReadLastResponse(candleResponse))
    {
-      Print("[SIMULATION] Cannot read H1 reference response.");
+      m_log.Infrastructure("Cannot read H1 reference response.");
       return false;
    }
 
@@ -1567,7 +1567,7 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ExecuteRequest(data))
    {
-      Print("[SIMULATION] Opinion query failed.");
+      m_log.Infrastructure("Opinion query failed.");
       return false;
    }
 
@@ -1575,7 +1575,7 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ReadLastResponse(opinionResponse))
    {
-      Print("[SIMULATION] Cannot read Opinion response.");
+      m_log.Infrastructure("Cannot read Opinion response.");
       return false;
    }
 
