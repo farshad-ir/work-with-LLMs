@@ -1,0 +1,1346 @@
+[CABIN] {"command":"MT5-RESEND","operation":"TAKE-DATE","start":"2023-01-26 05:00","end":"2023-01-31 05:00","count":3,"status":null}
+[MT5-RESEND] Requested SEND-NEXT Count = 3
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -5
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -5
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -5
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -5
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Request execution did not complete.
+[MT5-RESEND] Operation failed; command remains pending.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: SENT -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Maximum poll attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Poll validated. status=PROCESSING response_id=
+[GATEWAY] State transition: PROCESSING -> PROCESSING
+[GATEWAY] Maximum poll attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] Poll validated. status=COMPLETED response_id=c4506de25e98d012fd58cf0c9fb61959
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-75DC536C39B064797C101B65414E614A.json
+[GATEWAY] State transition: PROCESSING -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=c4506de25e98d012fd58cf0c9fb61959
+[GATEWAY] ACKNOWLEDGED. response_id=c4506de25e98d012fd58cf0c9fb61959
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[COMMANDS] No command found for resumed request. request_id=mt5_terminal_01-75DC536C39B064797C101B65414E614A
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-33E32D5E12483FED7081062B13327579
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-33E32D5E12483FED7081062B13327579
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=6d1d4d5080559f36dd67b09801500559
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-33E32D5E12483FED7081062B13327579.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=6d1d4d5080559f36dd67b09801500559
+[GATEWAY] ACKNOWLEDGED. response_id=6d1d4d5080559f36dd67b09801500559
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-183B6221011D348D15C4397C0A696CD6
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-183B6221011D348D15C4397C0A696CD6
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=76b1c4d47ac6d4b13a4386bbf0011006
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-183B6221011D348D15C4397C0A696CD6.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=76b1c4d47ac6d4b13a4386bbf0011006
+[GATEWAY] ACKNOWLEDGED. response_id=76b1c4d47ac6d4b13a4386bbf0011006
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-69A15BFE0BDB63D76FDB6FD923EF4AE9
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-69A15BFE0BDB63D76FDB6FD923EF4AE9
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=37bdda076046be0d2ebe82376f753e3c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-69A15BFE0BDB63D76FDB6FD923EF4AE9.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=37bdda076046be0d2ebe82376f753e3c
+[GATEWAY] ACKNOWLEDGED. response_id=37bdda076046be0d2ebe82376f753e3c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-2DF757CF107076803D2744980A451AB1
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-2DF757CF107076803D2744980A451AB1
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=c3634b31c8028a15ddb7aa2314e663f1
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-2DF757CF107076803D2744980A451AB1.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=c3634b31c8028a15ddb7aa2314e663f1
+[GATEWAY] ACKNOWLEDGED. response_id=c3634b31c8028a15ddb7aa2314e663f1
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-24C27584138E30F138F26C616BF06B20
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-24C27584138E30F138F26C616BF06B20
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=a56e03238546caaf17bf3f91e15ca37c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-24C27584138E30F138F26C616BF06B20.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=a56e03238546caaf17bf3f91e15ca37c
+[GATEWAY] ACKNOWLEDGED. response_id=a56e03238546caaf17bf3f91e15ca37c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-51AD189F1F2C57C66DE63DB261F71B9C
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-51AD189F1F2C57C66DE63DB261F71B9C
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=8ba8d911f7d692f5803c831f725c204c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-51AD189F1F2C57C66DE63DB261F71B9C.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=8ba8d911f7d692f5803c831f725c204c
+[GATEWAY] ACKNOWLEDGED. response_id=8ba8d911f7d692f5803c831f725c204c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-170418B83106644E1893095C6668787F
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-170418B83106644E1893095C6668787F
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=164a45ad28678b719ecbfc8c24813f2c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-170418B83106644E1893095C6668787F.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=164a45ad28678b719ecbfc8c24813f2c
+[GATEWAY] ACKNOWLEDGED. response_id=164a45ad28678b719ecbfc8c24813f2c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-603941FA3918090D19EC43045AD32797
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-603941FA3918090D19EC43045AD32797
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=2eb1ec6bd90b5292a6fca4db616bd502
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-603941FA3918090D19EC43045AD32797.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=2eb1ec6bd90b5292a6fca4db616bd502
+[GATEWAY] ACKNOWLEDGED. response_id=2eb1ec6bd90b5292a6fca4db616bd502
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-5C6325A42827063D79CA79A21ECD64A7
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C6325A42827063D79CA79A21ECD64A7
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=720b5f2447192664bc5e63fd84dc752f
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-5C6325A42827063D79CA79A21ECD64A7.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=720b5f2447192664bc5e63fd84dc752f
+[GATEWAY] ACKNOWLEDGED. response_id=720b5f2447192664bc5e63fd84dc752f
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-48BA3A890E384E4979682005366E0DE5
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-48BA3A890E384E4979682005366E0DE5
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=8f8ce84a66265c68638cc586f5768b9a
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-48BA3A890E384E4979682005366E0DE5.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=8f8ce84a66265c68638cc586f5768b9a
+[GATEWAY] ACKNOWLEDGED. response_id=8f8ce84a66265c68638cc586f5768b9a
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-4B1D4D9049177A5135E6254D00D3007A
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-4B1D4D9049177A5135E6254D00D3007A
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=1f329a03b7a1440891a98ecc64921575
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-4B1D4D9049177A5135E6254D00D3007A.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=1f329a03b7a1440891a98ecc64921575
+[GATEWAY] ACKNOWLEDGED. response_id=1f329a03b7a1440891a98ecc64921575
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-5C8C423442D10EA95AC65D707E9E4505
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C8C423442D10EA95AC65D707E9E4505
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=4868af8a81fb21bad5f3f81c87518cf6
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-5C8C423442D10EA95AC65D707E9E4505.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=4868af8a81fb21bad5f3f81c87518cf6
+[GATEWAY] ACKNOWLEDGED. response_id=4868af8a81fb21bad5f3f81c87518cf6
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-43AE2305403A0F5A647239B628710C18
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-43AE2305403A0F5A647239B628710C18
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=811f24a1ef987284b40088d91d1aaf6c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-43AE2305403A0F5A647239B628710C18.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=811f24a1ef987284b40088d91d1aaf6c
+[GATEWAY] ACKNOWLEDGED. response_id=811f24a1ef987284b40088d91d1aaf6c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-1F4C02263F68649F72B4513D55777AB9
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-1F4C02263F68649F72B4513D55777AB9
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=9248b614a87f03324446a6a6fd4167dc
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-1F4C02263F68649F72B4513D55777AB9.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=9248b614a87f03324446a6a6fd4167dc
+[GATEWAY] ACKNOWLEDGED. response_id=9248b614a87f03324446a6a6fd4167dc
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-00D429CD66360F682B3C397631DB46E3
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-00D429CD66360F682B3C397631DB46E3
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=5954fa44edfc6ec5fb148f9b3d713b15
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-00D429CD66360F682B3C397631DB46E3.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=5954fa44edfc6ec5fb148f9b3d713b15
+[GATEWAY] ACKNOWLEDGED. response_id=5954fa44edfc6ec5fb148f9b3d713b15
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-16D71CC700C32DDB2C1D2EA5454E2402
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-16D71CC700C32DDB2C1D2EA5454E2402
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=e9e441ba19a5c3ed4e5fbfab0fb8a756
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-16D71CC700C32DDB2C1D2EA5454E2402.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=e9e441ba19a5c3ed4e5fbfab0fb8a756
+[GATEWAY] ACKNOWLEDGED. response_id=e9e441ba19a5c3ed4e5fbfab0fb8a756
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-678B66F10FF04FCE0E500C6509857F7A
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-678B66F10FF04FCE0E500C6509857F7A
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=196a9e2e30a2addbc187cca0827743da
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-678B66F10FF04FCE0E500C6509857F7A.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=196a9e2e30a2addbc187cca0827743da
+[GATEWAY] ACKNOWLEDGED. response_id=196a9e2e30a2addbc187cca0827743da
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-1B4A3DBF67E51B4F7830162210B90D21
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-1B4A3DBF67E51B4F7830162210B90D21
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=9f2cf5c2b26d67cfdef70f4bf0ff6e74
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-1B4A3DBF67E51B4F7830162210B90D21.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=9f2cf5c2b26d67cfdef70f4bf0ff6e74
+[GATEWAY] ACKNOWLEDGED. response_id=9f2cf5c2b26d67cfdef70f4bf0ff6e74
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-571170B95E8D411C3FFD0F9D3C2623C1
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-571170B95E8D411C3FFD0F9D3C2623C1
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=156bcf39da75e3ed6b1700724a0c0f1c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-571170B95E8D411C3FFD0F9D3C2623C1.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=156bcf39da75e3ed6b1700724a0c0f1c
+[GATEWAY] ACKNOWLEDGED. response_id=156bcf39da75e3ed6b1700724a0c0f1c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-270229F90A15412B1E5A256C028C6997
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-270229F90A15412B1E5A256C028C6997
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=664fa5a5254f6989954aabeaa1dec50e
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-270229F90A15412B1E5A256C028C6997.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=664fa5a5254f6989954aabeaa1dec50e
+[GATEWAY] ACKNOWLEDGED. response_id=664fa5a5254f6989954aabeaa1dec50e
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-78E27EAE0F717F2370CE257746B150D6
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-78E27EAE0F717F2370CE257746B150D6
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=eed2b6b764b9f324b87f696bee2f5dd4
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-78E27EAE0F717F2370CE257746B150D6.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=eed2b6b764b9f324b87f696bee2f5dd4
+[GATEWAY] ACKNOWLEDGED. response_id=eed2b6b764b9f324b87f696bee2f5dd4
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-269B4F9C00D726E10C46077B3DDD6424
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-269B4F9C00D726E10C46077B3DDD6424
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=5b91fbf17fc56e1433b53e3cb1eb25c1
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-269B4F9C00D726E10C46077B3DDD6424.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=5b91fbf17fc56e1433b53e3cb1eb25c1
+[GATEWAY] ACKNOWLEDGED. response_id=5b91fbf17fc56e1433b53e3cb1eb25c1
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-10BC799A4C4160F41F91458B665C631C
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-10BC799A4C4160F41F91458B665C631C
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=322160ed53780e9dcea4636aa25df5a4
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-10BC799A4C4160F41F91458B665C631C.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=322160ed53780e9dcea4636aa25df5a4
+[GATEWAY] ACKNOWLEDGED. response_id=322160ed53780e9dcea4636aa25df5a4
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-48F4561339F0572125E3048B0E002ECB
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-48F4561339F0572125E3048B0E002ECB
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=ac520967da282feeaca54aded5722e69
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-48F4561339F0572125E3048B0E002ECB.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=ac520967da282feeaca54aded5722e69
+[GATEWAY] ACKNOWLEDGED. response_id=ac520967da282feeaca54aded5722e69
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-4C9B0B857AE408E069530CB3689C0633
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-4C9B0B857AE408E069530CB3689C0633
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=be9550e853bb3fb26815f2a1b3449e9c
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-4C9B0B857AE408E069530CB3689C0633.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=be9550e853bb3fb26815f2a1b3449e9c
+[GATEWAY] ACKNOWLEDGED. response_id=be9550e853bb3fb26815f2a1b3449e9c
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-4F292E0547656FDD155D1212368A12CB
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-4F292E0547656FDD155D1212368A12CB
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=85d9108779e47258f9bd247ae589fc65
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-4F292E0547656FDD155D1212368A12CB.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=85d9108779e47258f9bd247ae589fc65
+[GATEWAY] ACKNOWLEDGED. response_id=85d9108779e47258f9bd247ae589fc65
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-14BD2FB90D7D747959604D087B2644FC
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-14BD2FB90D7D747959604D087B2644FC
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=ad3f087abfb0f7f7a53617b6c80a9790
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-14BD2FB90D7D747959604D087B2644FC.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=ad3f087abfb0f7f7a53617b6c80a9790
+[GATEWAY] ACKNOWLEDGED. response_id=ad3f087abfb0f7f7a53617b6c80a9790
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request resume failed.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=d3aabcf6d33350af4fb5b6f191c7d669
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=d3aabcf6d33350af4fb5b6f191c7d669
+[GATEWAY] ACKNOWLEDGED. response_id=d3aabcf6d33350af4fb5b6f191c7d669
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[COMMANDS] No command found for resumed request. request_id=mt5_terminal_01-5C97215C2F7B32461B2162CA435100A6
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-5B9E42BE52710C8E39461DE27BEF1999
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-5B9E42BE52710C8E39461DE27BEF1999
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=c1e025c2329d2fd64666260d302070be
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-5B9E42BE52710C8E39461DE27BEF1999.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=c1e025c2329d2fd64666260d302070be
+[GATEWAY] ACKNOWLEDGED. response_id=c1e025c2329d2fd64666260d302070be
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
