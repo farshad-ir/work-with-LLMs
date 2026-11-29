@@ -635,14 +635,14 @@ bool InitializeLLMTables()
 
    data += "]}";
 
-   Print("[LLM-GROUP] Sending four table definitions to Python.");
+   m_log.Infrastructure("Sending four table definitions to Python.");
 
    bool success = Gateway.ExecuteRequest(data);
 
    if(success)
-      Print("[LLM-GROUP] Four tables created successfully.");
+      m_log.Infrastructure("Four tables created successfully.");
    else
-      Print("[LLM-GROUP] Table creation failed.");
+      m_log.Infrastructure("Table creation failed.");
 
    return success;
 }
@@ -695,7 +695,7 @@ bool InitializeLLMHumanIntervention()
 
    if(records == "" || records == "[]")
    {
-      Print("[LLM-HUMAN] Human instructions are empty.");
+      m_log.Infrastructure("Human instructions are empty.");
       return false;
    }
 
