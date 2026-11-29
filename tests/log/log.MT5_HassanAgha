@@ -793,13 +793,13 @@ void HandleCabinOrder()
          }
    
          if(processed)
+         {
             LastCandle = BuiltLastCandle;
-
-
-         //````````````````````
-         //‌ Simulation History test Started
-         //```````````````````
-         SimulationPhase = true ;
+         
+            // شروع فاز شبیه‌سازی فقط پس از ارسال موفق
+            SimulationPhase = true;
+            SimulationState = SIM_INITIAL_DEBATE;
+         }
          
          
       }
