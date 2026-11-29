@@ -573,6 +573,20 @@ class MT5Cabin:
                 text="End Date:"
             ).pack(side="left", padx=(10, 0))
 
+            ttk.Label(
+                self.resend_date_frame,
+                text="SEND-NEXT Count:"
+            ).pack(side="left", padx=(10, 0))
+
+            self.resend_count_var = tk.StringVar(value="50")
+
+            ttk.Entry(
+                self.resend_date_frame,
+                textvariable=self.resend_count_var,
+                width=10
+            ).pack(side="left", padx=5)
+            
+            
             self.resend_end_var = tk.StringVar()
 
             ttk.Entry(
@@ -791,10 +805,24 @@ class MT5Cabin:
                     raise CabinError(
                         "Start Date/Time must be earlier than End Date/Time."
                     )
+                                count_value = self.resend_count_var.get().strip()
 
+                try:
+                    count = int(count_value)
+                except ValueError as exc:
+                    raise CabinError(
+                        "SEND-NEXT Count must be a positive integer."
+                    ) from exc
+
+                if count <= 0:
+                    raise CabinError(
+                        "SEND-NEXT Count must be a positive integer."
+                    )
+                    
                 command["operation"] = "TAKE-DATE"
                 command["start"] = start_date
                 command["end"] = end_date
+                command["count"] = count
                 
         elif command_type == "LLM-GROUP":
         
