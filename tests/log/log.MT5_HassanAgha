@@ -1760,20 +1760,20 @@ void Simulation()
       // شروع مناظره کندل جاری
       case SIM_START_DEBATE:
       {
-         Print(
-            "[SIMULATION] Starting debate for candle ",
+         m_log.Simulation(
+            "Starting debate for candle " +
             TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
          );
 
          if(!InitializeLLMDebate())
          {
-            Print("[SIMULATION] Debate initialization failed.");
+            m_log.Simulation("Debate initialization failed.");
             return;
          }
       
          SetSimulationState(SIM_WAIT_OPINION, "Debate started for current candle.");
 
-         Print("[SIMULATION] Debate completed. Waiting for Opinion.");
+         m_log.Simulation("Debate request completed. Waiting for Opinion.");
 
          return;
       }
@@ -1792,11 +1792,10 @@ void Simulation()
 
          // فقط پس از تأیید Opinion شمارنده کم می‌شود.
          RequestedSendNextCount--;
-
-         Print(
-            "[SIMULATION] Opinion confirmed.",
-            " | Remaining SEND-NEXT=",
-            RequestedSendNextCount
+         
+         m_log.Simulation(
+            "Opinion confirmed | Remaining SEND-NEXT=" +
+            IntegerToString(RequestedSendNextCount)
          );
 
          if(RequestedSendNextCount <= 0)
