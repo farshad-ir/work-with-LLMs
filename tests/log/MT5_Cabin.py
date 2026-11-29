@@ -805,7 +805,7 @@ class MT5Cabin:
                     raise CabinError(
                         "Start Date/Time must be earlier than End Date/Time."
                     )
-                                count_value = self.resend_count_var.get().strip()
+                count_value = self.resend_count_var.get().strip()
 
                 try:
                     count = int(count_value)
