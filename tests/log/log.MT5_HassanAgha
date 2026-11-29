@@ -653,7 +653,7 @@ bool InitializeLLMDebate()
 
    if(records == "" || records == "[]")
    {
-      Print("[LLM-DEBATE] Common Knowledge is empty.");
+      m_log.Simulation("Common Knowledge is empty.");
       return false;
    }
 
@@ -677,14 +677,14 @@ bool InitializeLLMDebate()
 
    data += "]}";
 
-   Print("[LLM-DEBATE] Creating Debate and inserting Common Knowledge.");
+   m_log.Simulation("Creating Debate and inserting Common Knowledge.");
 
    bool success = Gateway.ExecuteRequest(data);
 
    if(success)
-      Print("[LLM-DEBATE] Debate initialized successfully.");
+      m_log.Simulation("Debate initialized successfully.");
    else
-      Print("[LLM-DEBATE] Debate initialization failed.");
+      m_log.Simulation("Debate initialization failed.");
 
    return success;
 }
@@ -1814,7 +1814,7 @@ void Simulation()
       // پایان شبیه‌سازی
       case SIM_FINISHED:
       {
-         Print("[SIMULATION] Historical simulation finished.");
+         m_log.Simulation("Historical simulation finished.");
 
          SimulationPhase = false;
 
