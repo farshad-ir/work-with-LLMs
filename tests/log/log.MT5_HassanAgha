@@ -68,8 +68,8 @@ datetime LastCandle = 0 ;
 datetime BuiltLastCandle = 0;
 datetime HassanLastBoxBar = 0;
 datetime HassanBoxStart = D'2023.01.01 00:00';
-
-
+int RequestedSendNextCount = 0;
+bool SimulationPhase = false ;
 
 
 CStructure        m_stc;
@@ -731,7 +731,29 @@ void HandleCabinOrder()
             Print("[MT5-RESEND] Invalid date range.");
             return;
          }
-   
+
+         RequestedSendNextCount = order["count"].ToInt();
+
+         if(RequestedSendNextCount <= 0)
+         {
+            Print("[MT5-RESEND] Invalid SEND-NEXT count.");
+            return;
+         }
+
+         Print(
+            "[MT5-RESEND] Requested SEND-NEXT Count = ",
+            RequestedSendNextCount
+         );
+
+         //````````````````````
+         //‌ Simulation History test Started
+         //```````````````````
+         SimulationPhase = true ;
+
+
+         //````````````````````
+         //‌ Build Candle Series
+         //````````````````````
          if(!BuildCandleSeries(true, startTime, endTime))
          {
             Print("[MT5-RESEND] Historical candle construction failed.");
@@ -764,7 +786,10 @@ void HandleCabinOrder()
    
          if(processed)
             LastCandle = BuiltLastCandle;
-   
+
+
+         
+         
       }
       else if(operation == "SEND-NEXT")
       {
