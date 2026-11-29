@@ -68,6 +68,7 @@ private:
    string m_rootDir;
    string m_feedFile;
    string m_tempDir;
+   string m_logDir;
    string m_receivedDir;
    string m_commandsDir;
    string m_controlDir;
@@ -2189,7 +2190,8 @@ public:
       m_receivedDir = m_rootDir + "/Gateway/received";
       m_commandsDir = m_rootDir + "/Gateway/commands";
       m_controlDir = m_rootDir + "/Gateway/control";
-   
+      m_logDir = m_rootDir + "/Logs";
+
       m_requestFile = m_tempDir + "/current_request.json";
       m_stateFile = m_tempDir + "/current_state.txt";
       m_responseFile = m_tempDir + "/current_response.json";
@@ -2203,7 +2205,8 @@ public:
          !GatewayEnsureFolder(m_tempDir) ||
          !GatewayEnsureFolder(m_receivedDir) ||
          !GatewayEnsureFolder(m_commandsDir) ||
-         !GatewayEnsureFolder(m_controlDir))
+         !GatewayEnsureFolder(m_controlDir)) ||
+         !GatewayEnsureFolder(m_logDir))
       {
          Print("[GATEWAY] Cannot create storage directories.");
          return false;
@@ -2271,6 +2274,10 @@ public:
    
       Print("[COMMANDS] Dispatched LLM-GROUP command not found.");
       return false;
+   }
+   string GetLogDirectory()
+   {
+      return m_logDir;
    }
    void consume_cabin_flag()
    {
