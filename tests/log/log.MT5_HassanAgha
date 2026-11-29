@@ -602,6 +602,7 @@ bool InitializeLLMDebate()
    string data = "{";
 
    data += "\"command\":\"CHART-INIT\",";
+   data += "\"run_mads\":true,";
    data += "\"operations\":[";
 
    data += "{";
