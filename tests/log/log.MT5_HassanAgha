@@ -69,7 +69,21 @@ datetime LastCandle = 0 ;
 datetime BuiltLastCandle = 0;
 datetime HassanLastBoxBar = 0;
 datetime HassanBoxStart = D'2023.01.01 00:00';
+int RequestedSendNextCount = 0;
+bool SimulationPhase = false;
 
+enum ENUM_SIMULATION_STATE
+{
+   SIM_IDLE,                  // شبیه‌سازی هنوز شروع نشده
+   SIM_INITIAL_DEBATE,        // شروع مناظره اولیه
+   SIM_WAIT_INITIAL_OPINION,  // انتظار برای Opinion اولیه
+   SIM_SEND_NEXT,             // ارسال کندل بعدی
+   SIM_START_DEBATE,          // شروع مناظره چرخه جاری
+   SIM_WAIT_OPINION,          // انتظار برای Opinion چرخه جاری
+   SIM_FINISHED               // پایان شبیه‌سازی
+};
+
+ENUM_SIMULATION_STATE SimulationState = SIM_IDLE;
 
 
 
@@ -536,6 +550,7 @@ void OnTimer()
    Gateway.consume_cabin_flag();
 
    ReadLatestOpinion();
+   Simulation();
 }
 
 bool InitializeLLMTables()
@@ -737,6 +752,19 @@ void HandleCabinOrder()
             Print("[MT5-RESEND] Invalid date range.");
             return;
          }
+
+         RequestedSendNextCount = order["count"].ToInt();
+         
+         if(RequestedSendNextCount <= 0)
+         {
+            Print("[MT5-RESEND] Invalid SEND-NEXT count.");
+            return;
+         }
+         
+         Print(
+            "[MT5-RESEND] Requested SEND-NEXT Count = ",
+            RequestedSendNextCount
+         );
    
          if(!BuildCandleSeries(true, startTime, endTime))
          {
@@ -769,7 +797,12 @@ void HandleCabinOrder()
          }
    
          if(processed)
+         {
             LastCandle = BuiltLastCandle;
+         
+            SimulationPhase = true;
+            SimulationState = SIM_INITIAL_DEBATE;
+         }
    
       }
       else if(operation == "SEND-NEXT")
@@ -1414,4 +1447,299 @@ bool GoSend(
    Print("[GATEWAY] Request execution completed: ", arrayName);
 
    return true;
+}
+
+bool HasOpinionForLastCandle()
+{
+   // دریافت شناسه آخرین کندل H1
+   string data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"h1Candles\",";
+   data += "\"columns\":[\"id\"],";
+   data += "\"limit\":1";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[SIMULATION] H1 reference query failed.");
+      return false;
+   }
+
+   CJAVal candleResponse;
+
+   if(!Gateway.ReadLastResponse(candleResponse))
+   {
+      Print("[SIMULATION] Cannot read H1 reference response.");
+      return false;
+   }
+
+   CJAVal candles =
+      candleResponse["payload"]["operation"]["result"]["records"];
+
+   if(candles.Size() == 0)
+      return false;
+
+   string candleId = candles[0]["id"].ToStr();
+
+   if(candleId == "")
+      return false;
+
+
+   // جست‌وجوی Opinion مربوط به همان کندل
+   data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[";
+   data += "\"id\",";
+   data += "\"symbol\",";
+   data += "\"timeframe\",";
+   data += "\"candle_reference\",";
+   data += "\"opinion\"";
+   data += "],";
+   data += "\"limit\":20";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[SIMULATION] Opinion query failed.");
+      return false;
+   }
+
+   CJAVal opinionResponse;
+
+   if(!Gateway.ReadLastResponse(opinionResponse))
+   {
+      Print("[SIMULATION] Cannot read Opinion response.");
+      return false;
+   }
+
+   CJAVal opinions =
+      opinionResponse["payload"]["operation"]["result"]["records"];
+
+   for(int i = 0; i < opinions.Size(); i++)
+   {
+      if(opinions[i]["symbol"].ToStr() != _Symbol)
+         continue;
+
+      if(opinions[i]["timeframe"].ToStr() != "H1")
+         continue;
+
+      if(opinions[i]["candle_reference"].ToStr() != candleId)
+         continue;
+
+      if(opinions[i]["opinion"].ToStr() == "")
+         continue;
+
+      Print(
+         "[SIMULATION] Opinion found.",
+         " | Opinion ID=", opinions[i]["id"].ToStr(),
+         " | Candle ID=", candleId
+      );
+
+      return true;
+   }
+
+   return false;
+}
+
+bool ProcessSimulationSendNext()
+{
+   if(LastCandle <= 0)
+   {
+      Print("[SIMULATION] LastCandle is not initialized.");
+      return false;
+   }
+
+   // ساخت کندل H1 بعدی
+   if(!BuildCandleSeries(false, LastCandle, 0))
+   {
+      Print("[SIMULATION] Next candle construction failed.");
+      return false;
+   }
+
+   // ارسال کندل H1
+   if(!GoSend("h1Candles", Append))
+   {
+      Print("[SIMULATION] H1 candle append failed.");
+      return false;
+   }
+
+   // ارسال کندل H6 در صورت وجود
+   if(h6Candles != "")
+   {
+      if(!GoSend("h6Candles", Append))
+      {
+         Print("[SIMULATION] H6 candle append failed.");
+         return false;
+      }
+   }
+
+   // ساخت و ارسال SmallBoxهای جدید
+   SmallBoxRecord boxRecords[];
+
+   if(!BuildSmallBoxRecords(
+      false,
+      0,
+      BuiltLastCandle,
+      boxRecords
+   ))
+   {
+      Print("[SIMULATION] SmallBox construction failed.");
+      return false;
+   }
+
+   if(!SendSmallBoxRecords(boxRecords, Append))
+   {
+      Print("[SIMULATION] SmallBox append failed.");
+      return false;
+   }
+
+   // فقط پس از موفقیت تمام ارسال‌ها، LastCandle جلو می‌رود.
+   LastCandle = BuiltLastCandle;
+
+   Print(
+      "[SIMULATION] SEND-NEXT completed.",
+      " | LastCandle=",
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+   );
+
+   return true;
+}
+
+void Simulation()
+{
+   if(!SimulationPhase)
+      return;
+
+   switch(SimulationState)
+   {
+      // حالت اولیه
+      case SIM_IDLE:
+         return;
+
+
+      // اجرای مناظره اولیه
+      case SIM_INITIAL_DEBATE:
+      {
+         Print("[SIMULATION] Starting initial debate.");
+
+         if(!InitializeLLMDebate())
+         {
+            Print("[SIMULATION] Initial debate request failed.");
+            return;
+         }
+
+         SimulationState = SIM_WAIT_INITIAL_OPINION;
+
+         Print(
+            "[SIMULATION] Initial debate completed.",
+            " Waiting for initial Opinion."
+         );
+
+         return;
+      }
+
+
+      // انتظار برای Opinion اولیه
+      case SIM_WAIT_INITIAL_OPINION:
+      {
+         if(!HasOpinionForLastCandle())
+            return;
+
+         SimulationState = SIM_SEND_NEXT;
+
+         Print(
+            "[SIMULATION] Initial Opinion confirmed.",
+            " Remaining SEND-NEXT=",
+            RequestedSendNextCount
+         );
+
+         return;
+      }
+
+
+      // ارسال کندل بعدی
+      case SIM_SEND_NEXT:
+      {
+         if(RequestedSendNextCount <= 0)
+         {
+            SimulationState = SIM_FINISHED;
+            return;
+         }
+
+         if(!ProcessSimulationSendNext())
+            return;
+
+         SimulationState = SIM_START_DEBATE;
+
+         return;
+      }
+
+
+      // شروع مناظره کندل جاری
+      case SIM_START_DEBATE:
+      {
+         Print(
+            "[SIMULATION] Starting debate for candle ",
+            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+         );
+
+         if(!InitializeLLMDebate())
+         {
+            Print("[SIMULATION] Debate initialization failed.");
+            return;
+         }
+
+         SimulationState = SIM_WAIT_OPINION;
+
+         Print("[SIMULATION] Debate completed. Waiting for Opinion.");
+
+         return;
+      }
+
+
+      // انتظار برای Opinion کندل جاری
+      case SIM_WAIT_OPINION:
+      {
+         if(!HasOpinionForLastCandle())
+            return;
+
+         // فقط پس از تأیید Opinion شمارنده کم می‌شود.
+         RequestedSendNextCount--;
+
+         Print(
+            "[SIMULATION] Opinion confirmed.",
+            " | Remaining SEND-NEXT=",
+            RequestedSendNextCount
+         );
+
+         if(RequestedSendNextCount <= 0)
+         {
+            SimulationState = SIM_FINISHED;
+         }
+         else
+         {
+            SimulationState = SIM_SEND_NEXT;
+         }
+
+         return;
+      }
+
+
+      // پایان شبیه‌سازی
+      case SIM_FINISHED:
+      {
+         Print("[SIMULATION] Historical simulation finished.");
+
+         SimulationPhase = false;
+
+         return;
+      }
+   }
 }
