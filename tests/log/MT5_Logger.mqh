@@ -3,10 +3,17 @@
 
 #define LOGGER_MAX_FILE_SIZE (5 * 1024 * 1024)
 
+#include "MT5-Gateway.mqh"
+
 class CMT5Logger
 {
 private:
 
+   CMT5Gateway gateway;
+   
+   
+   
+   
    string m_logDir;
    string m_simulationDir;
    string m_infrastructureDir;
@@ -211,11 +218,16 @@ private:
 
 public:
 
+   void SetGateway(CMT5Gateway &instance)
+   {
+      gateway = GetPointer(instance);
+   }
    // ---------------------------------------------------------
    // Initialize from Gateway directories
    // Gateway must be initialized first.
    // ---------------------------------------------------------
-   bool Initialize(CMT5Gateway &gateway)
+   
+   bool Initialize()
    {
       m_initialized = false;
 
@@ -247,7 +259,7 @@ public:
 
       return true;
    }
-
+   
 
    // ---------------------------------------------------------
    // General log
