@@ -1701,20 +1701,17 @@ void Simulation()
       // اجرای مناظره اولیه
       case SIM_INITIAL_DEBATE:
       {
-         Print("[SIMULATION] Starting initial debate.");
+         m_log.Simulation("Starting initial debate.");
 
          if(!InitializeLLMDebate())
          {
-            Print("[SIMULATION] Initial debate request failed.");
+            m_log.Simulation("Initial debate request failed.");
             return;
          }
 
          SetSimulationState(SIM_WAIT_INITIAL_OPINION, "Initial debate started.");
 
-         Print(
-            "[SIMULATION] Initial debate completed.",
-            " Waiting for initial Opinion."
-         );
+         m_log.Simulation("Initial debate request completed. Waiting for initial Opinion.");
 
          return;
       }
@@ -1733,10 +1730,9 @@ void Simulation()
 
          SetSimulationState(SIM_SEND_NEXT, "Initial Opinion confirmed.");
 
-         Print(
-            "[SIMULATION] Initial Opinion confirmed.",
-            " Remaining SEND-NEXT=",
-            RequestedSendNextCount
+         m_log.Simulation(
+            "Initial Opinion confirmed | Remaining SEND-NEXT=" +
+            IntegerToString(RequestedSendNextCount)
          );
 
          return;
