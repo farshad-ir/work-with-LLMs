@@ -542,6 +542,9 @@ void OnTimer()
    Gateway.consume_cabin_flag();
 
    ReadLatestOpinion();
+   
+   if(SimulationPhase)
+`     Simulation();
 }
 
 bool InitializeLLMTables()
@@ -1424,4 +1427,56 @@ bool GoSend(
    Print("[GATEWAY] Request execution completed: ", arrayName);
 
    return true;
+}
+
+
+void Simulation()
+{
+   if(!SimulationPhase)
+      return;
+
+   switch(SimulationState)
+   {
+      case SIM_IDLE:
+         return;
+
+      // -----------------------------------------
+      // اجرای مناظره اولیه
+      // -----------------------------------------
+      case SIM_INITIAL_DEBATE:
+      {
+         Print("[SIMULATION] Starting initial debate.");
+
+         if(!InitializeLLMDebate())
+         {
+            Print("[SIMULATION] Initial debate request failed.");
+            return;
+         }
+
+         SimulationState = SIM_WAIT_INITIAL_OPINION;
+
+         Print("[SIMULATION] Initial debate completed. Waiting for initial opinion.");
+         return;
+      }
+
+      // -----------------------------------------
+      // انتظار برای Opinion اولیه
+      // فعلاً فقط وضعیت را نگه می‌داریم.
+      // تشخیص Opinion را در مرحله بعد اضافه می‌کنیم.
+      // -----------------------------------------
+      case SIM_WAIT_INITIAL_OPINION:
+         return;
+
+      case SIM_SEND_NEXT:
+         return;
+
+      case SIM_START_DEBATE:
+         return;
+
+      case SIM_WAIT_OPINION:
+         return;
+
+      case SIM_FINISHED:
+         return;
+   }
 }
