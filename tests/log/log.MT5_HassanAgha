@@ -1428,6 +1428,102 @@ bool GoSend(
 }
 
 
+bool HasOpinionForLastCandle()
+{
+   // -----------------------------------------
+   // دریافت شناسه آخرین کندل H1
+   // -----------------------------------------
+   string data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"h1Candles\",";
+   data += "\"columns\":[\"id\"],";
+   data += "\"limit\":1";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[SIMULATION] H1 reference query failed.");
+      return false;
+   }
+
+   CJAVal response;
+
+   if(!Gateway.ReadLastResponse(response))
+      return false;
+
+   CJAVal candles =
+      response["payload"]["operation"]["result"]["records"];
+
+   if(candles.Size() == 0)
+      return false;
+
+   string candleId = candles[0]["id"].ToStr();
+
+   if(candleId == "")
+      return false;
+
+
+   // -----------------------------------------
+   // جست‌وجوی Opinion مربوط به همان کندل
+   // -----------------------------------------
+   data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[";
+   data += "\"id\",";
+   data += "\"symbol\",";
+   data += "\"timeframe\",";
+   data += "\"candle_reference\",";
+   data += "\"opinion\"";
+   data += "],";
+   data += "\"limit\":20";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[SIMULATION] Opinion query failed.");
+      return false;
+   }
+
+   if(!Gateway.ReadLastResponse(response))
+      return false;
+
+   CJAVal opinions =
+      response["payload"]["operation"]["result"]["records"];
+
+   for(int i = 0; i < opinions.Size(); i++)
+   {
+      if(opinions[i]["symbol"].ToStr() != _Symbol)
+         continue;
+
+      if(opinions[i]["timeframe"].ToStr() != "H1")
+         continue;
+
+      if(opinions[i]["candle_reference"].ToStr() != candleId)
+         continue;
+
+      if(opinions[i]["opinion"].ToStr() == "")
+         continue;
+
+      Print(
+         "[SIMULATION] Opinion found.",
+         " | Opinion ID=", opinions[i]["id"].ToStr(),
+         " | Candle ID=", candleId
+      );
+
+      return true;
+   }
+
+   return false;
+}
+
+
 void Simulation()
 {
    if(!SimulationPhase)
@@ -1463,7 +1559,16 @@ void Simulation()
       // تشخیص Opinion را در مرحله بعد اضافه می‌کنیم.
       // -----------------------------------------
       case SIM_WAIT_INITIAL_OPINION:
+      {
+         if(!HasOpinionForLastCandle())
+            return;
+      
+         SimulationState = SIM_SEND_NEXT;
+      
+         Print("[SIMULATION] Initial Opinion confirmed. Moving to SEND-NEXT.");
+      
          return;
+      }
 
       case SIM_SEND_NEXT:
          return;
