@@ -542,9 +542,7 @@ void OnTimer()
    Gateway.consume_cabin_flag();
 
    ReadLatestOpinion();
-   
-   if(SimulationPhase)
-`     Simulation();
+   Simulation();
 }
 
 bool InitializeLLMTables()
