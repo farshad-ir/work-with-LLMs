@@ -68,7 +68,13 @@ private:
    string m_rootDir;
    string m_feedFile;
    string m_tempDir;
+
    string m_logDir;
+   string m_simulationLogDir;
+   string m_infrastructureLogDir;
+   string m_tradeLogDir;
+   string m_debatesDir;
+
    string m_receivedDir;
    string m_commandsDir;
    string m_controlDir;
@@ -2191,6 +2197,10 @@ public:
       m_commandsDir = m_rootDir + "/Gateway/commands";
       m_controlDir = m_rootDir + "/Gateway/control";
       m_logDir = m_rootDir + "/Logs";
+      m_simulationLogDir     = m_logDir + "/Simulation";
+      m_infrastructureLogDir = m_logDir + "/Infrastructure";
+      m_tradeLogDir           = m_logDir + "/Trades";
+      m_debatesDir = m_rootDir + "/Debates";
 
       m_requestFile = m_tempDir + "/current_request.json";
       m_stateFile = m_tempDir + "/current_state.txt";
@@ -2206,7 +2216,11 @@ public:
          !GatewayEnsureFolder(m_receivedDir) ||
          !GatewayEnsureFolder(m_commandsDir) ||
          !GatewayEnsureFolder(m_controlDir) ||
-         !GatewayEnsureFolder(m_logDir))
+         !GatewayEnsureFolder(m_logDir) ||
+         !GatewayEnsureFolder(m_simulationLogDir) ||
+         !GatewayEnsureFolder(m_infrastructureLogDir) ||
+         !GatewayEnsureFolder(m_tradeLogDir) ||
+         !GatewayEnsureFolder(m_debatesDir))
       {
          Print("[GATEWAY] Cannot create storage directories.");
          return false;
@@ -2278,6 +2292,24 @@ public:
    string GetLogDirectory()
    {
       return m_logDir;
+   }
+   string GetSimulationLogDirectory()
+   {
+      return m_simulationLogDir;
+   }
+   
+   string GetInfrastructureLogDirectory()
+   {
+      return m_infrastructureLogDir;
+   }
+   string GetTradeLogDirectory()
+   {
+      return m_tradeLogDir;
+   }
+   
+   string GetDebatesDirectory()
+   {
+      return m_debatesDir;
    }
    void consume_cabin_flag()
    {
