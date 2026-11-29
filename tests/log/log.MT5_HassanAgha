@@ -105,7 +105,40 @@ struct SmallBoxRecord
 
 long LastPrintedOpinionId = 0;
 
+string SimulationStateText(const ENUM_SIMULATION_STATE state)
+{
+   switch(state)
+   {
+      case SIM_IDLE:                 return "IDLE";
+      case SIM_INITIAL_DEBATE:       return "INITIAL_DEBATE";
+      case SIM_WAIT_INITIAL_OPINION: return "WAIT_INITIAL_OPINION";
+      case SIM_SEND_NEXT:            return "SEND_NEXT";
+      case SIM_START_DEBATE:         return "START_DEBATE";
+      case SIM_WAIT_OPINION:         return "WAIT_OPINION";
+      case SIM_FINISHED:             return "FINISHED";
+   }
 
+   return "UNKNOWN";
+}
+
+void SetSimulationState(
+   const ENUM_SIMULATION_STATE nextState,
+   const string reason
+)
+{
+   ENUM_SIMULATION_STATE previousState = SimulationState;
+
+   if(previousState == nextState)
+      return;
+
+   SimulationState = nextState;
+
+   m_log.Simulation(
+      "STATE_CHANGE | From=" + SimulationStateText(previousState) +
+      " | To=" + SimulationStateText(nextState) +
+      " | Reason=" + reason
+   );
+}
 
 
 
@@ -550,8 +583,23 @@ void OnTimer()
    Gateway.consume_cabin_flag();
 
    ReadLatestOpinion();
+   
+   if(SimulationPhase)
+   {
+      m_log.Simulation(
+         "TIMER_TICK | State=" + SimulationStateText(SimulationState) +
+         " | RemainingSENDNEXT=" +
+         IntegerToString(RequestedSendNextCount)
+      );
+   }
+   
    Simulation();
 }
+
+
+
+
+
 
 bool InitializeLLMTables()
 {
@@ -1286,11 +1334,14 @@ int OnInit()
    }
 
    
-   m_log.Debate("Hi Farshad!");
-   m_log.General("Hi Farshad!");
-   m_log.Infrastructure("Hi Farshad!");
-   m_log.Simulation("Hi Farshad!");
-   m_log.Trade("Hi Farshad!");
+   m_log.General("HassanAgha initialized | Symbol=" + _Symbol);
+   
+   m_log.Simulation(
+      "SIMULATION LOGGER READY | InitialState=" +
+      SimulationStateText(SimulationState)
+   );
+   
+   m_log.Infrastructure("Gateway and logger initialized.");
 
 
    Print("[INIT] HassanAgha started.");
@@ -1479,13 +1530,24 @@ bool HasOpinionForLastCandle()
    CJAVal candles =
       candleResponse["payload"]["operation"]["result"]["records"];
 
+
    if(candles.Size() == 0)
+   {
+      m_log.Simulation(
+         "OPINION_CHECK_PENDING | No H1 candle record returned."
+      );
       return false;
+   }
 
    string candleId = candles[0]["id"].ToStr();
 
    if(candleId == "")
+   {
+      m_log.Simulation(
+         "OPINION_CHECK_PENDING | Latest H1 candle ID is empty."
+      );
       return false;
+   }
 
 
    // جست‌وجوی Opinion مربوط به همان کندل
@@ -1536,20 +1598,39 @@ bool HasOpinionForLastCandle()
       if(opinions[i]["opinion"].ToStr() == "")
          continue;
 
-      Print(
-         "[SIMULATION] Opinion found.",
-         " | Opinion ID=", opinions[i]["id"].ToStr(),
-         " | Candle ID=", candleId
+      m_log.Simulation(
+         "OPINION_CONFIRMED | OpinionID=" +
+         opinions[i]["id"].ToStr() +
+         " | CandleID=" + candleId +
+         " | Symbol=" + _Symbol +
+         " | Timeframe=H1"
       );
-
+      
       return true;
+
    }
 
+   m_log.Simulation(
+      "OPINION_CHECK_PENDING | No matching Opinion | CandleID=" +
+      candleId +
+      " | Symbol=" + _Symbol +
+      " | Timeframe=H1"
+   );
+   
    return false;
 }
 
 bool ProcessSimulationSendNext()
 {
+
+   m_log.Simulation(
+      "SEND_NEXT_BEGIN | PreviousLastCandle=" +
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+      " | RemainingBefore=" +
+      IntegerToString(RequestedSendNextCount)
+   );
+
+
    if(LastCandle <= 0)
    {
       Print("[SIMULATION] LastCandle is not initialized.");
@@ -1603,10 +1684,11 @@ bool ProcessSimulationSendNext()
    // فقط پس از موفقیت تمام ارسال‌ها، LastCandle جلو می‌رود.
    LastCandle = BuiltLastCandle;
 
-   Print(
-      "[SIMULATION] SEND-NEXT completed.",
-      " | LastCandle=",
-      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+   m_log.Simulation(
+      "SEND_NEXT_COMPLETED | NewLastCandle=" +
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+      " | H1Payload=" + (h1Candles != "" ? "YES" : "NO") +
+      " | H6Payload=" + (h6Candles != "" ? "YES" : "NO")
    );
 
    return true;
@@ -1650,7 +1732,12 @@ void Simulation()
       case SIM_WAIT_INITIAL_OPINION:
       {
          if(!HasOpinionForLastCandle())
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=INITIAL_OPINION_PENDING"
+            );
             return;
+         }
 
          SimulationState = SIM_SEND_NEXT;
 
@@ -1708,7 +1795,12 @@ void Simulation()
       case SIM_WAIT_OPINION:
       {
          if(!HasOpinionForLastCandle())
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_PENDING"
+            );
             return;
+         }
 
          // فقط پس از تأیید Opinion شمارنده کم می‌شود.
          RequestedSendNextCount--;
