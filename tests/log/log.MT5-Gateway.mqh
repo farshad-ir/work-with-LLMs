@@ -306,10 +306,13 @@ private:
    
       nextState = calculatedState;
    
-      Print("[GATEWAY] State transition: ",
-            GatewayStateToText(currentState),
-            " -> ",
-            GatewayStateToText(nextState));
+      if(currentState != nextState)
+      {
+         Print("[GATEWAY] State transition: ",
+               GatewayStateToText(currentState),
+               " -> ",
+               GatewayStateToText(nextState));
+      }
    
       return true;
    }
@@ -765,8 +768,11 @@ private:
          return false;
       }
    
-      Print("[GATEWAY] Poll validated. status=", status,
-            " response_id=", responseId);
+      if(status != "PROCESSING")
+      {
+         Print("[GATEWAY] Poll validated. status=", status,
+               " response_id=", responseId);
+      }
    
       return true;
    }
