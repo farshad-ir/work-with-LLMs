@@ -583,10 +583,12 @@ void OnTimer()
    
    Gateway.consume_cabin_flag();
 
-   ReadLatestOpinion();
+   
    
    if(SimulationPhase)
    {
+      ReadLatestOpinion();
+
       m_log.Simulation(
          "TIMER_TICK | State=" + SimulationStateText(SimulationState) +
          " | RemainingSENDNEXT=" +
