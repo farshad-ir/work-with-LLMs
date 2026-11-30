@@ -1344,3 +1344,201 @@
 [GATEWAY] Request and m_response files cleaned.
 [GATEWAY] State transition: ACKNOWLEDGED -> IDLE
 [GATEWAY] Request cycle completed.
+
+
+new
+
+Copy up 49200
+[HA-BOX-INIT] bars=49167 | shift=24220 | boxes=1413 | first=2005.06.14 | last=2026.11.30
+[HA-BOX-DRAW] SmallBoxCount=1413
+Hello again, Farshad!
+[INIT] HassanAgha started.
+[CONTROL] No pending request. CANCEL skipped.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-41EB698D0EA70CC445DC4D3878686780
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-41EB698D0EA70CC445DC4D3878686780
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=697ed3d490b714dff666047079d1ccad
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-41EB698D0EA70CC445DC4D3878686780.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=697ed3d490b714dff666047079d1ccad
+[GATEWAY] ACKNOWLEDGED. response_id=697ed3d490b714dff666047079d1ccad
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: -4
+[GATEWAY] State transition: SENDING -> SENDING
+[GATEWAY] Maximum send attempts reached.
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=99bf76b907f060eb4cdb7a9842dd892d
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=99bf76b907f060eb4cdb7a9842dd892d
+[GATEWAY] ACKNOWLEDGED. response_id=99bf76b907f060eb4cdb7a9842dd892d
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[COMMANDS] No command found for resumed request. request_id=mt5_terminal_01-6AEE46753A9F61545D4D6C087F0E72C5
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-11F7034C48BA599A3B2C72D32BFB409C
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-11F7034C48BA599A3B2C72D32BFB409C
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=8df56a06e8e8542670873743b0d6cfc7
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-11F7034C48BA599A3B2C72D32BFB409C.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=8df56a06e8e8542670873743b0d6cfc7
+[GATEWAY] ACKNOWLEDGED. response_id=8df56a06e8e8542670873743b0d6cfc7
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-611F484D4CCF149B72F255AB17732AB1
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-611F484D4CCF149B72F255AB17732AB1
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=f84263df26424450a6153d8342eed07f
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-611F484D4CCF149B72F255AB17732AB1.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=f84263df26424450a6153d8342eed07f
+[GATEWAY] ACKNOWLEDGED. response_id=f84263df26424450a6153d8342eed07f
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-63E1298467351BCB28BE66B70F847964
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-63E1298467351BCB28BE66B70F847964
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=f4609f2c4f7d71c2f1d5a1a4258d919f
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-63E1298467351BCB28BE66B70F847964.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=f4609f2c4f7d71c2f1d5a1a4258d919f
+[GATEWAY] ACKNOWLEDGED. response_id=f4609f2c4f7d71c2f1d5a1a4258d919f
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-299D3F527B493F947BD016B2567A284A
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-299D3F527B493F947BD016B2567A284A
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=176338a2631026deb8bc9be42972a887
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-299D3F527B493F947BD016B2567A284A.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=176338a2631026deb8bc9be42972a887
+[GATEWAY] ACKNOWLEDGED. response_id=176338a2631026deb8bc9be42972a887
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-78160EEC75EB43D5010F056C71687AAA
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-78160EEC75EB43D5010F056C71687AAA
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=2600c930ccc7c7096e5f131d5bd8dad6
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-78160EEC75EB43D5010F056C71687AAA.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=2600c930ccc7c7096e5f131d5bd8dad6
+[GATEWAY] ACKNOWLEDGED. response_id=2600c930ccc7c7096e5f131d5bd8dad6
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-0DF342DC24025C614D84624806A66000
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-0DF342DC24025C614D84624806A66000
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=f6d56e5cf6cda6a767323133ee64ceb5
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-0DF342DC24025C614D84624806A66000.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=f6d56e5cf6cda6a767323133ee64ceb5
+[GATEWAY] ACKNOWLEDGED. response_id=f6d56e5cf6cda6a767323133ee64ceb5
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-7541337F18F4797C10DD1CBC4C4D287D
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-7541337F18F4797C10DD1CBC4C4D287D
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=3f61af2579d99febf7b87d93d70f0047
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-7541337F18F4797C10DD1CBC4C4D287D.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=3f61af2579d99febf7b87d93d70f0047
+[GATEWAY] ACKNOWLEDGED. response_id=3f61af2579d99febf7b87d93d70f0047
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
+[GATEWAY] State transition: IDLE -> CREATED
+[GATEWAY] Request persisted: mt5_terminal_01-65EF3F85252E64623FEB64D406BD0985
+[GATEWAY] State transition: CREATED -> SENDING
+[GATEWAY] Pending request recovered. request_id=mt5_terminal_01-65EF3F85252E64623FEB64D406BD0985
+[GATEWAY] SendLatestJson result: 202
+[GATEWAY] State transition: SENDING -> SENT
+[GATEWAY] Poll validated. status=COMPLETED response_id=d9fc1b65360ff807e7a97d851ba6dcd6
+[GATEWAY] m_response persisted.
+[GATEWAY] m_response saved to received: LLM-LQ/LLM-B/Gateway/received/mt5_terminal_01-65EF3F85252E64623FEB64D406BD0985.json
+[GATEWAY] State transition: SENT -> RESPONSE_RECEIVED
+[GATEWAY] State transition: RESPONSE_RECEIVED -> ACK_SENDING
+[GATEWAY] Poll validated. status=COMPLETED response_id=d9fc1b65360ff807e7a97d851ba6dcd6
+[GATEWAY] ACKNOWLEDGED. response_id=d9fc1b65360ff807e7a97d851ba6dcd6
+[GATEWAY] State transition: ACK_SENDING -> ACKNOWLEDGED
+[GATEWAY] Request and m_response files cleaned.
+[GATEWAY] State transition: ACKNOWLEDGED -> IDLE
+[GATEWAY] Request cycle completed.
