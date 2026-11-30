@@ -1656,37 +1656,24 @@ bool GoSend(
 
 bool HasOpinionForLastCandle()
 {
-   // دریافت شناسه آخرین کندل H1
-   string data = "{";
-
-   data += "\"command\":\"SQL-DIRECT\",";
-   data += "\"operation\":{";
-   data += "\"command\":\"SELA\",";
-   data += "\"table\":\"h1Candles\",";
-   data += "\"columns\":[\"id\"],";
-   data += "\"limit\":1";
-   data += "}}";
-
-   if(!Gateway.ExecuteRequest(data))
-   {
-      m_log.Infrastructure("H1 reference query failed.");
-      return false;
-   }
-
    CJAVal candleResponse;
 
    if(!Gateway.ReadLastResponse(candleResponse))
    {
-      m_log.Infrastructure("Cannot read H1 reference response.");
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=CANDLE_RESPONSE_UNREADABLE"
+      );
       return false;
    }
 
    CJAVal candles =
       candleResponse["payload"]["operation"]["result"]["records"];
 
-
    if(candles.Size() == 0)
    {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=NO_CANDLE_RECORD"
+      );
       return false;
    }
 
@@ -1694,13 +1681,14 @@ bool HasOpinionForLastCandle()
 
    if(candleId == "")
    {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=EMPTY_CANDLE_ID"
+      );
       return false;
    }
 
-
-   // جست‌وجوی Opinion مربوط به همان کندل
-   data = "{";
-
+   // Query Opinions
+   string data = "{";
    data += "\"command\":\"SQL-DIRECT\",";
    data += "\"operation\":{";
    data += "\"command\":\"SELA\",";
@@ -1717,7 +1705,9 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ExecuteRequest(data))
    {
-      m_log.Infrastructure("Opinion query failed.");
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=OPINION_QUERY_FAILED"
+      );
       return false;
    }
 
@@ -1725,42 +1715,95 @@ bool HasOpinionForLastCandle()
 
    if(!Gateway.ReadLastResponse(opinionResponse))
    {
-      m_log.Infrastructure("Cannot read Opinion response.");
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=OPINION_RESPONSE_UNREADABLE"
+      );
       return false;
    }
 
    CJAVal opinions =
       opinionResponse["payload"]["operation"]["result"]["records"];
 
-   for(int i = 0; i < opinions.Size(); i++)
+   int recordCount = opinions.Size();
+
+   for(int i = 0; i < recordCount; i++)
    {
-      if(opinions[i]["symbol"].ToStr() != _Symbol)
-         continue;
+      string opinionId =
+         opinions[i]["id"].ToStr();
 
-      if(opinions[i]["timeframe"].ToStr() != "H1")
-         continue;
+      string symbol =
+         opinions[i]["symbol"].ToStr();
 
-      if(opinions[i]["candle_reference"].ToStr() != candleId)
-         continue;
+      string timeframe =
+         opinions[i]["timeframe"].ToStr();
 
-      if(opinions[i]["opinion"].ToStr() == "")
+      string reference =
+         opinions[i]["candle_reference"].ToStr();
+
+      string opinion =
+         opinions[i]["opinion"].ToStr();
+
+      if(symbol != _Symbol)
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=SYMBOL_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + symbol +
+            " | Expected=" + _Symbol
+         );
          continue;
+      }
+
+      if(timeframe != "H1")
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=TIMEFRAME_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + timeframe +
+            " | Expected=H1"
+         );
+         continue;
+      }
+
+      if(reference != candleId)
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=CANDLE_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + reference +
+            " | Expected=" + candleId
+         );
+         continue;
+      }
+
+      if(opinion == "")
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=EMPTY_OPINION"
+            " | OpinionID=" + opinionId
+         );
+         continue;
+      }
 
       m_log.Simulation(
-         "OPINION_CONFIRMED | OpinionID=" +
-         opinions[i]["id"].ToStr() +
+         "OPINION_CONFIRMED | OpinionID=" + opinionId +
          " | CandleID=" + candleId +
          " | Symbol=" + _Symbol +
          " | Timeframe=H1"
       );
-      
-      return true;
 
+      return true;
    }
 
-   
+   m_log.Simulation(
+      "OPINION_REJECTED | Reason=NO_MATCHING_OPINION"
+      " | CandleID=" + candleId +
+      " | Records=" + IntegerToString(recordCount)
+   );
+
    return false;
 }
+
 
 bool ProcessSimulationSendNext()
 {
