@@ -781,11 +781,11 @@ bool InitializeLLMDebate()
    // STEP 4: Read the response
    // ==================================================
 
-   CJAVal response;
+   CJAVal respo;
 
    if(!Gateway.ReadResponse(
       PendingDebateRequestId,
-      response
+      respo
    ))
    {
       m_log.Simulation(
@@ -796,7 +796,7 @@ bool InitializeLLMDebate()
       return false;
    }
 
-   if(response["status"].ToStr() != "COMPLETED")
+   if(respo["status"].ToStr() != "COMPLETED")
       return false;
 
    // ==================================================
@@ -952,7 +952,7 @@ void HandleCabinOrder()
             return;
          }
 
-         RequestedSendNextCount = order["count"].ToInt();
+         RequestedSendNextCount = (int) order["count"].ToInt();
          
          if(RequestedSendNextCount <= 0)
          {
@@ -1503,7 +1503,7 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
    
-
+bool BoxFirst = true ;
 
 void OnTick()
 {
@@ -1512,27 +1512,26 @@ void OnTick()
    if(currentBar <= 0 || currentBar == HassanLastBoxBar)
       return;
 
+   
    HassanLastBoxBar = currentBar;
-
-   int historyBars = GetHassanHistoryBars();
-
-   if(historyBars <= 0)
-      return;
-
-   g_ma_h1.Update(historyBars);
-   m_stc.Update(historyBars);
-
-   m_fractal.Build(historyBars);
-
-   DrawHassanSmallBoxes();
+   
+   if(BoxFirst){
+   
+      int historyBars = GetHassanHistoryBars();
+      if(historyBars <= 0)
+         return;
+   
+      g_ma_h1.Update(historyBars);
+      m_stc.Update(historyBars);
+      m_fractal.Build(historyBars);
+      DrawHassanSmallBoxes();
+      BoxFirst = false ;
+   }
 }
 
 
 
-void OnDeinit(const int reason)
-{
-   CleanupHassanSmallBoxes();
-}   
+  
 
 //+------------------------------------------------------------------+
 
