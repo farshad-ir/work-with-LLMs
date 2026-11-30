@@ -73,7 +73,7 @@ int RequestedSendNextCount = 0;
 bool SimulationPhase = false;
 string PendingDebateRequestId = "";
 long OpinionMaxIdBefore = 0;
-
+bool OpinionBaselineCaptured = false;
 
 
 
@@ -1933,42 +1933,49 @@ void Simulation()
 
 
       // اجرای مناظره اولیه
+      // اجرای مناظره اولیه
       case SIM_INITIAL_DEBATE:
       {
          m_log.Simulation("Starting initial debate.");
-      
-         OpinionMaxIdBefore = GetLatestOpinionId();
-      
-         if(OpinionMaxIdBefore < 0)
+
+         // Baseline فقط یک بار برای این مناظره خوانده می‌شود.
+         if(!OpinionBaselineCaptured)
          {
+            OpinionMaxIdBefore = GetLatestOpinionId();
+
+            if(OpinionMaxIdBefore < 0)
+            {
+               m_log.Simulation(
+                  "Initial debate not started. Baseline MAX(id) read failed."
+               );
+               return;
+            }
+
+            OpinionBaselineCaptured = true;
+
             m_log.Simulation(
-               "Initial debate not started. Baseline MAX(id) read failed."
+               "Baseline captured: OpinionMaxId=" +
+               IntegerToString(OpinionMaxIdBefore)
             );
-            return;
          }
-      
-         m_log.Simulation(
-            "Baseline captured: OpinionMaxId=" +
-            IntegerToString(OpinionMaxIdBefore)
-         );
-      
+
          if(!InitializeLLMDebate())
          {
             m_log.Simulation(
-               "Initial debate not completed. Request ownership retained."
+               "Initial debate request not completed. Waiting for request."
             );
             return;
          }
-      
+
          SetSimulationState(
             SIM_WAIT_INITIAL_OPINION,
-            "Initial debate started."
+            "Initial debate request completed."
          );
-      
+
          m_log.Simulation(
             "Initial debate request completed. Waiting for initial Opinion."
          );
-      
+
          return;
       }
 
@@ -1977,7 +1984,7 @@ void Simulation()
       case SIM_WAIT_INITIAL_OPINION:
       {
          long currentMaxId = GetLatestOpinionId();
-      
+
          if(currentMaxId < 0)
          {
             m_log.Simulation(
@@ -1985,7 +1992,7 @@ void Simulation()
             );
             return;
          }
-      
+
          if(currentMaxId <= OpinionMaxIdBefore)
          {
             m_log.Simulation(
@@ -1993,24 +2000,28 @@ void Simulation()
             );
             return;
          }
-      
+
          m_log.Simulation(
             "OPINION_CONFIRMED | PreviousMaxId=" +
             IntegerToString(OpinionMaxIdBefore) +
             " | CurrentMaxId=" +
             IntegerToString(currentMaxId)
          );
-      
+
+         // Baseline مناظره اولیه تمام شد.
+         // برای مناظره بعدی باید دوباره خوانده شود.
+         OpinionBaselineCaptured = false;
+
          SetSimulationState(
             SIM_SEND_NEXT,
             "Initial Opinion confirmed."
          );
-      
+
          m_log.Simulation(
             "Initial Opinion confirmed | Remaining SEND-NEXT=" +
             IntegerToString(RequestedSendNextCount)
          );
-      
+
          return;
       }
 
@@ -2033,35 +2044,70 @@ void Simulation()
       }
 
 
-      // شروع مناظره کندل جاری
-      case SIM_START_DEBATE:
-      {
-         m_log.Simulation(
-            "Starting debate for candle " +
-            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
-         );
-
-         if(!InitializeLLMDebate())
+        // شروع مناظره کندل جاری
+         case SIM_START_DEBATE:
          {
             m_log.Simulation(
-               "Debate not completed. Request ownership retained."
+               "Starting debate for candle " +
+               TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
             );
-      
+   
+            // ثبت baseline فقط یک بار برای این مناظره
+            if(!OpinionBaselineCaptured)
+            {
+               OpinionMaxIdBefore = GetLatestOpinionId();
+   
+               if(OpinionMaxIdBefore < 0)
+               {
+                  m_log.Simulation(
+                     "Debate not started. Baseline MAX(id) read failed."
+                  );
+                  return;
+               }
+   
+               OpinionBaselineCaptured = true;
+   
+               m_log.Simulation(
+                  "Baseline captured: OpinionMaxId=" +
+                  IntegerToString(OpinionMaxIdBefore)
+               );
+            }
+   
+            if(!InitializeLLMDebate())
+            {
+               m_log.Simulation(
+                  "Debate request not completed. Waiting for request."
+               );
+               return;
+            }
+   
+            SetSimulationState(
+               SIM_WAIT_OPINION,
+               "Debate request completed."
+            );
+   
+            m_log.Simulation(
+               "Debate request completed. Waiting for Opinion."
+            );
+   
             return;
          }
-      
-         SetSimulationState(SIM_WAIT_OPINION, "Debate started for current candle.");
-
-         m_log.Simulation("Debate request completed. Waiting for Opinion.");
-
-         return;
-      }
 
 
       // انتظار برای Opinion کندل جاری
       case SIM_WAIT_OPINION:
       {
-         if(!HasOpinionForLastCandle())
+         long currentMaxId = GetLatestOpinionId();
+
+         if(currentMaxId < 0)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_MAXID_READ_FAILED"
+            );
+            return;
+         }
+
+         if(currentMaxId <= OpinionMaxIdBefore)
          {
             m_log.Simulation(
                "TIMER_BYPASS | Reason=OPINION_PENDING"
@@ -2069,9 +2115,20 @@ void Simulation()
             return;
          }
 
-         // فقط پس از تأیید Opinion شمارنده کم می‌شود.
+         m_log.Simulation(
+            "OPINION_CONFIRMED | PreviousMaxId=" +
+            IntegerToString(OpinionMaxIdBefore) +
+            " | CurrentMaxId=" +
+            IntegerToString(currentMaxId)
+         );
+
+         // مناظره فعلی تمام شد.
+         // Baseline برای چرخه بعدی باید دوباره خوانده شود.
+         OpinionBaselineCaptured = false;
+
+         // فقط بعد از دریافت Opinion شمارنده کم می‌شود.
          RequestedSendNextCount--;
-         
+
          m_log.Simulation(
             "Opinion confirmed | Remaining SEND-NEXT=" +
             IntegerToString(RequestedSendNextCount)
@@ -2079,11 +2136,17 @@ void Simulation()
 
          if(RequestedSendNextCount <= 0)
          {
-            SimulationState = SIM_FINISHED;
+            SetSimulationState(
+               SIM_FINISHED,
+               "Requested SEND-NEXT count reached zero."
+            );
          }
          else
          {
-            SimulationState = SIM_SEND_NEXT;
+            SetSimulationState(
+               SIM_SEND_NEXT,
+               "New Opinion received."
+            );
          }
 
          return;
