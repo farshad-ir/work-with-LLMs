@@ -71,6 +71,11 @@ datetime HassanLastBoxBar = 0;
 datetime HassanBoxStart = D'2023.01.01 00:00';
 int RequestedSendNextCount = 0;
 bool SimulationPhase = false;
+string PendingDebateRequestId = "";
+
+
+
+
 
 enum ENUM_SIMULATION_STATE
 {
@@ -651,45 +656,188 @@ bool InitializeLLMTables()
 
 bool InitializeLLMDebate()
 {
-   string records = MADS.GetDebateKnowledgeJSON();
+   // ==================================================
+   // STEP 1: Submit only if there is no pending request
+   // ==================================================
 
-   if(records == "" || records == "[]")
+   if(PendingDebateRequestId == "")
    {
-      m_log.Simulation("Common Knowledge is empty.");
+      string records = MADS.GetDebateKnowledgeJSON();
+
+      if(records == "" || records == "[]")
+      {
+         m_log.Simulation("Common Knowledge is empty.");
+         return false;
+      }
+
+      string data = "{";
+
+      data += "\"command\":\"CHART-INIT\",";
+      data += "\"run_mads\":true,";
+      data += "\"operations\":[";
+
+      data += "{";
+      data += "\"command\":\"MAKE\",";
+      data += "\"table\":\"Debate\",";
+      data += "\"columns\":" + schema.DEBATE_COLUMNS;
+      data += "},";
+
+      data += "{";
+      data += "\"command\":\"INSR\",";
+      data += "\"table\":\"Debate\",";
+      data += "\"records\":" + records;
+      data += "}";
+
+      data += "]}";
+
+      m_log.Simulation(
+         "Submitting Debate initialization request."
+      );
+
+      bool success = Gateway.ExecuteRequest(data);
+
+      string requestId = "";
+
+      if(success)
+         requestId = Gateway.GetLastCompletedRequestId();
+      else
+         requestId = Gateway.GetActiveRequestId();
+
+      if(requestId == "")
+      {
+         m_log.Simulation(
+            "Debate request failed without a recoverable Request ID."
+         );
+
+         return false;
+      }
+
+      PendingDebateRequestId = requestId;
+
+      m_log.Simulation(
+         "Debate Request ID captured: " + requestId
+      );
+   }
+
+   // ==================================================
+   // STEP 2: Check the existing request
+   // ==================================================
+
+   string status;
+
+   if(!Gateway.CheckRequest(
+      PendingDebateRequestId,
+      status
+   ))
+   {
+      m_log.Simulation(
+         "Cannot inspect Debate request. ID=" +
+         PendingDebateRequestId
+      );
+
       return false;
    }
 
-   string data = "{";
+   // ==================================================
+   // STEP 3: Handle request status
+   // ==================================================
 
-   data += "\"command\":\"CHART-INIT\",";
-   data += "\"run_mads\":true,";
-   data += "\"operations\":[";
+   if(status == "PENDING")
+   {
+      m_log.Simulation(
+         "Debate request still pending. ID=" +
+         PendingDebateRequestId
+      );
 
-   data += "{";
-   data += "\"command\":\"MAKE\",";
-   data += "\"table\":\"Debate\",";
-   data += "\"columns\":" + schema.DEBATE_COLUMNS;
-   data += "},";
+      return false;
+   }
 
-   data += "{";
-   data += "\"command\":\"INSR\",";
-   data += "\"table\":\"Debate\",";
-   data += "\"records\":" + records;
-   data += "}";
+   if(status == "UNKNOWN")
+   {
+      m_log.Simulation(
+         "Debate request status UNKNOWN. Automatic retry blocked. ID=" +
+         PendingDebateRequestId
+      );
 
-   data += "]}";
+      return false;
+   }
 
-   m_log.Simulation("Creating Debate and inserting Common Knowledge.");
+   if(status == "FAILED" || status == "CANCELLED")
+   {
+      m_log.Simulation(
+         "Debate request ended with status=" +
+         status +
+         ". Automatic retry blocked. ID=" +
+         PendingDebateRequestId
+      );
 
-   bool success = Gateway.ExecuteRequest(data);
+      return false;
+   }
 
-   if(success)
-      m_log.Simulation("Debate initialized successfully.");
-   else
-      m_log.Simulation("Debate initialization failed.");
+   if(status != "COMPLETED")
+      return false;
 
-   return success;
+   // ==================================================
+   // STEP 4: Read the response
+   // ==================================================
+
+   CJAVal response;
+
+   if(!Gateway.ReadResponse(
+      PendingDebateRequestId,
+      response
+   ))
+   {
+      m_log.Simulation(
+         "Cannot read completed Debate response. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   if(response["status"].ToStr() != "COMPLETED")
+      return false;
+
+   // ==================================================
+   // STEP 5: Acknowledge consumption
+   // ==================================================
+
+   if(!Gateway.AcknowledgeConsumption(
+      PendingDebateRequestId
+   ))
+   {
+      m_log.Simulation(
+         "Cannot acknowledge Debate response consumption. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   // ==================================================
+   // STEP 6: Release ownership
+   // ==================================================
+
+   m_log.Simulation(
+      "Debate initialized successfully. ID=" +
+      PendingDebateRequestId
+   );
+
+   PendingDebateRequestId = "";
+
+   return true;
 }
+
+
+
+
+
+
+
+
+
+
 
 bool InitializeLLMHumanIntervention()
 {
@@ -1707,7 +1855,10 @@ void Simulation()
 
          if(!InitializeLLMDebate())
          {
-            m_log.Simulation("Initial debate request failed.");
+            m_log.Simulation(
+               "Initial debate not completed. Request ownership retained."
+            );
+      
             return;
          }
 
@@ -1769,7 +1920,10 @@ void Simulation()
 
          if(!InitializeLLMDebate())
          {
-            m_log.Simulation("Debate initialization failed.");
+            m_log.Simulation(
+               "Debate not completed. Request ownership retained."
+            );
+      
             return;
          }
       
