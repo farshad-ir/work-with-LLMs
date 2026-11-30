@@ -72,7 +72,7 @@ datetime HassanBoxStart = D'2023.01.01 00:00';
 int RequestedSendNextCount = 0;
 bool SimulationPhase = false;
 string PendingDebateRequestId = "";
-
+long OpinionMaxIdBefore = 0;
 
 
 
@@ -1654,6 +1654,47 @@ bool GoSend(
    return true;
 }
 
+long GetLatestOpinionId()
+{
+   string data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[\"id\"]";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      m_log.Infrastructure("Opinions ID request failed.");
+      return -1;
+   }
+
+   CJAVal response_1;
+
+   if(!Gateway.ReadLastResponse(response_1))
+   {
+      m_log.Infrastructure("Cannot read Opinions ID response.");
+      return -1;
+   }
+
+   CJAVal records =
+      response_1["payload"]["operation"]["result"]["records"];
+
+   long maxId = 0;
+
+   for(int i = 0; i < records.Size(); i++)
+   {
+      long id = records[i]["id"].ToInt();
+
+      if(id > maxId)
+         maxId = id;
+   }
+
+   return maxId;
+}
+
 bool HasOpinionForLastCandle()
 {
    CJAVal candleResponse;
@@ -1895,20 +1936,39 @@ void Simulation()
       case SIM_INITIAL_DEBATE:
       {
          m_log.Simulation("Starting initial debate.");
-
+      
+         OpinionMaxIdBefore = GetLatestOpinionId();
+      
+         if(OpinionMaxIdBefore < 0)
+         {
+            m_log.Simulation(
+               "Initial debate not started. Baseline MAX(id) read failed."
+            );
+            return;
+         }
+      
+         m_log.Simulation(
+            "Baseline captured: OpinionMaxId=" +
+            IntegerToString(OpinionMaxIdBefore)
+         );
+      
          if(!InitializeLLMDebate())
          {
             m_log.Simulation(
                "Initial debate not completed. Request ownership retained."
             );
-      
             return;
          }
-
-         SetSimulationState(SIM_WAIT_INITIAL_OPINION, "Initial debate started.");
-
-         m_log.Simulation("Initial debate request completed. Waiting for initial Opinion.");
-
+      
+         SetSimulationState(
+            SIM_WAIT_INITIAL_OPINION,
+            "Initial debate started."
+         );
+      
+         m_log.Simulation(
+            "Initial debate request completed. Waiting for initial Opinion."
+         );
+      
          return;
       }
 
@@ -1916,21 +1976,41 @@ void Simulation()
       // انتظار برای Opinion اولیه
       case SIM_WAIT_INITIAL_OPINION:
       {
-         if(!HasOpinionForLastCandle())
+         long currentMaxId = GetLatestOpinionId();
+      
+         if(currentMaxId < 0)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_MAXID_READ_FAILED"
+            );
+            return;
+         }
+      
+         if(currentMaxId <= OpinionMaxIdBefore)
          {
             m_log.Simulation(
                "TIMER_BYPASS | Reason=INITIAL_OPINION_PENDING"
             );
             return;
          }
-
-         SetSimulationState(SIM_SEND_NEXT, "Initial Opinion confirmed.");
-
+      
+         m_log.Simulation(
+            "OPINION_CONFIRMED | PreviousMaxId=" +
+            IntegerToString(OpinionMaxIdBefore) +
+            " | CurrentMaxId=" +
+            IntegerToString(currentMaxId)
+         );
+      
+         SetSimulationState(
+            SIM_SEND_NEXT,
+            "Initial Opinion confirmed."
+         );
+      
          m_log.Simulation(
             "Initial Opinion confirmed | Remaining SEND-NEXT=" +
             IntegerToString(RequestedSendNextCount)
          );
-
+      
          return;
       }
 
