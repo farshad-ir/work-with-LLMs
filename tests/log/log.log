@@ -46,3 +46,414 @@ REQUEST: mt5_terminal_01-66182C233E9D469168FB299C2C0D63EC STATUS: ACKNOWLEDGED
 REQUEST_JSON: {"client_id":"mt5_terminal_01","created_at":"2026-11-30T15:26:24Z","message_type":"INGEST","payload":{"command":"SQL-DIRECT","operation":{"columns":["id","symbol","timeframe","candle_reference","opinion"],"command":"SELA","limit":20,"table":"Opinions"}},"protocol":"mt5-gateway","request_id":"mt5_terminal_01-66182C233E9D469168FB299C2C0D63EC","version":1}
 RESPONSE_JSON: {"client_id":"mt5_terminal_01","created_at":"2026-11-30T15:26:26.245684+00:00","message_type":"POLL_RESULT","payload":{"operation":{"command":"SELA","result":{"columns":["id","symbol","timeframe","candle_reference","opinion"],"count":1,"records":[{"candle_reference":"72","id":1,"opinion":"## MADS Debate Final Conclusion\n\n### Core Finding\nThe market is at a **genuine decision zone** with no clear directional edge from current data alone. The resolution depends on the next 1–3 H1 closes relative to the SmallBox boundaries (1.08379–1.08612).\n\n### Factual Correction (Critical)\n**BUYER conceded an error:** H6 #11 opened at 1.08707 and closed at 1.08513 — a bearish candle closing 19 pips below its open, not above. The BUYER's original claim that H6 #11 \"closed above its open\" was factually incorrect. The SELLER correctly identified this and the BUYER owned it in the rebuttal.\n\n### Assessment of Both Positions\n\n**BUYER's Bullish Case (revised):**\n- *Strengths:* H6 MABIF still reads UP across all three H6 candles; H6 river_center drifting up (0.08103 → 0.08116 → 0.08131); box floor (1.08392)not yet broken on close; low H1 volume suggestsconsolidation not breakdown; H6 #10 posted highest volume (48,982) on the pullback, not exhaustion.\n- *Weaknesses:* H6 #11 bearish candle acknowledged; lower-high/lower-low structure on H6 is valid bearish counter-evidence; H1 MABIF DOWN for 10 consecutive candles (#63–#72); H6 river width contracting (86.9 → 83.2 pips).\n- *Key Levels:* Entry 1.08480–1.08540; Trigger H1 close > 1.08612; Invalidation close < 1.08370; Target 1.09040 (~45 pips); R:R ~3:1.\n\n**SELLER's Bearish Case:**\n- *Strengths:* H6 #11 is bearish (open 1.08707 → close 1.08513); lower-high/lower-low structure confirmed; 1.08612 repeatedly tested without a close above; H1 MABIF DOWN solidly; volume decay across H6; tight risk definition.\n- *Weaknesses:* 9-pip stop at 1.08630 is impractically tight (inside single-bar noise); H1 #63 high did briefly exceed 1.08612; T2 target of 1.08200 is a somewhat arbitrary projection; volume pattern does not straightforwardly confirm exhaustion.\n- *Key Levels:* Entry 1.08520–1.08560; Stop 1.08630; Targets 1.08380 / 1.08200 / 1.08000; R:R up to ~6:1 to T3.\n\n### What Would Change the Conclusion\n- **Bullish confirmation:** Decisive H1 close above 1.08612 (box high), ideally above 1.08630–1.08650 to avoid wick noise.\n- **Bearish confirmation:** H1 close below 1.08379 (box low / Box #4 low).\n- **No trade:** Continued low-volume drift inside the box without a break of either boundary.\n\n### Recommendation\n**Wait for breakout confirmation.** Do not initiate a position solely on the current data. The highest-probability read remains consolidation, notdirectional break. If entering, theBUYER's setup (entry 1.08480–1.08540, stop below 1.08370, target 1.09040) offers a more realistic R:R (~3:1) than the SELLER's 9-pip stop structure, which is prone to false-outs in a 22-pip consolidation range.","symbol":"
 (.venv311) [yhkcinki@nhs03 work-with-LLMs]$
+
+
+
+[2026.11.29 18:28:14] Hi
+[2026.11.29 18:34:41] Hi Farshad!
+[2026.11.29 19:12:53] Hi Farshad!
+[2026.11.29 19:13:20] Hi Farshad!
+[2026.11.29 19:13:39] Hi Farshad!
+[2026.11.29 21:31:45] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.29 21:32:02] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.29 21:32:33] LATEST_OPINION_ARCHIVED | ID=1 | Symbol=EURUSD | Timeframe=H1 | Candle=72 | Theory=## MADS Debate Final Conclusion
+
+### Core Finding
+The market is at a **genuine decision zone** with no clear directional edge from current data alone. The resolution depends on the next 1–3 H1 closes relative to the SmallBox boundaries (1.08379–1.08612).
+
+### Factual Correction (Critical)
+**BUYER conceded an error:** H6 #11 opened at 1.08707 and closed at 1.08513 — a bearish candle closing 19 pips below its open, not above. The BUYER's original claim that H6 #11 "closed above its open" was factually incorrect. The SELLER correctly identified this and the BUYER owned it in the rebuttal.
+
+### Assessment of Both Positions
+
+**BUYER's Bullish Case (revised):**
+- *Strengths:* H6 MABIF still reads UP across all three H6 candles; H6 river_center drifting up (0.08103 → 0.08116 → 0.08131); box floor (1.08392)not yet broken on close; low H1 volume suggests consolidation not breakdown; H6 #10 posted highest volume (48,982) on the pullback, not exhaustion.
+- *Weaknesses:* H6 #11 bearish candle acknowledged; lower-high/lower-low structure on H6 is valid bearish counter-evidence; H1 MABIF DOWN for 10 consecutive candles (#63–#72); H6 river width contracting (86.9 → 83.2 pips).
+- *Key Levels:* Entry 1.08480–1.08540; Trigger H1 close > 1.08612; Invalidation close < 1.08370; Target 1.09040 (~45 pips); R:R ~3:1.
+
+**SELLER's Bearish Case:**
+- *Strengths:* H6 #11 is bearish (open 1.08707 → close 1.08513); lower-high/lower-low structure confirmed; 1.08612 repeatedly tested without a close above; H1 MABIF DOWN solidly; volume decay across H6; tight risk definition.
+- *Weaknesses:* 9-pip stop at 1.08630 is impractically tight (inside single-bar noise); H1 #63 high did briefly exceed 1.08612; T2 target of 1.08200 is a somewhat arbitrary projection; volume pattern does not straightforwardly confirm exhaustion.
+- *Key Levels:* Entry 1.08520–1.08560; Stop 1.08630; Targets 1.08380 / 1.08200 / 1.08000; R:R up to ~6:1 to T3.
+
+### What Would Change the Conclusion
+- **Bullish confirmation:** Decisive H1 close above 1.08612 (box high), ideally above 1.08630–1.08650 to avoid wick noise.
+- **Bearish confirmation:** H1 close below 1.08379 (box low / Box #4 low).
+- **No trade:** Continued low-volume drift inside the box without a break of either boundary.
+
+### Recommendation
+**Wait for breakout confirmation.** Do not initiate a position solely on the current data. The highest-probability read remains consolidation, notdirectional break. If entering, the BUYER's setup (entry 1.08480–1.08540, stop below 1.08370, target 1.09040) offers a more realistic R:R (~3:1) than the SELLER's 9-pip stop structure, which is prone to false-outs in a 22-pip consolidation range.
+[2026.11.30 11:41:42] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.30 11:42:14] LATEST_OPINION_ARCHIVED | ID=1 | Symbol=EURUSD | Timeframe=H1 | Candle=72 | Theory=## MADS Debate Final Conclusion
+
+### Core Finding
+The market is at a **genuine decision zone** with no clear directional edge from current data alone. The resolution depends on the next 1–3 H1 closes relative to the SmallBox boundaries (1.08379–1.08612).
+
+### Factual Correction (Critical)
+**BUYER conceded an error:** H6 #11 opened at 1.08707 and closed at 1.08513 — a bearish candle closing 19 pips below its open, not above. The BUYER's original claim that H6 #11 "closed above its open" was factually incorrect. The SELLER correctly identified this and the BUYER owned it in the rebuttal.
+
+### Assessment of Both Positions
+
+**BUYER's Bullish Case (revised):**
+- *Strengths:* H6 MABIF still reads UP across all three H6 candles; H6 river_center drifting up (0.08103 → 0.08116 → 0.08131); box floor (1.08392)not yet broken on close; low H1 volume suggests consolidation not breakdown; H6 #10 posted highest volume (48,982) on the pullback, not exhaustion.
+- *Weaknesses:* H6 #11 bearish candle acknowledged; lower-high/lower-low structure on H6 is valid bearish counter-evidence; H1 MABIF DOWN for 10 consecutive candles (#63–#72); H6 river width contracting (86.9 → 83.2 pips).
+- *Key Levels:* Entry 1.08480–1.08540; Trigger H1 close > 1.08612; Invalidation close < 1.08370; Target 1.09040 (~45 pips); R:R ~3:1.
+
+**SELLER's Bearish Case:**
+- *Strengths:* H6 #11 is bearish (open 1.08707 → close 1.08513); lower-high/lower-low structure confirmed; 1.08612 repeatedly tested without a close above; H1 MABIF DOWN solidly; volume decay across H6; tight risk definition.
+- *Weaknesses:* 9-pip stop at 1.08630 is impractically tight (inside single-bar noise); H1 #63 high did briefly exceed 1.08612; T2 target of 1.08200 is a somewhat arbitrary projection; volume pattern does not straightforwardly confirm exhaustion.
+- *Key Levels:* Entry 1.08520–1.08560; Stop 1.08630; Targets 1.08380 / 1.08200 / 1.08000; R:R up to ~6:1 to T3.
+
+### What Would Change the Conclusion
+- **Bullish confirmation:** Decisive H1 close above 1.08612 (box high), ideally above 1.08630–1.08650 to avoid wick noise.
+- **Bearish confirmation:** H1 close below 1.08379 (box low / Box #4 low).
+- **No trade:** Continued low-volume drift inside the box without a break of either boundary.
+
+### Recommendation
+**Wait for breakout confirmation.** Do not initiate a position solely on the current data. The highest-probability read remains consolidation, notdirectional break. If entering, the BUYER's setup (entry 1.08480–1.08540, stop below 1.08370, target 1.09040) offers a more realistic R:R (~3:1) than the SELLER's 9-pip stop structure, which is prone to false-outs in a 22-pip consolidation range.
+[2026.11.30 12:00:26] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.30 12:39:42] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.30 12:42:23] STATE_CHANGE | From=IDLE | To=INITIAL_DEBATE | Reason=TAKE-DATE completed; initial dataset is ready.
+[2026.11.30 12:42:23] LATEST_OPINION_ARCHIVED | ID=1 | Symbol=EURUSD | Timeframe=H1 | Candle=72 | Theory=## MADS Debate Final Conclusion
+
+### Core Finding
+The market is at a **genuine decision zone** with no clear directional edge from current data alone. The resolution depends on the next 1–3 H1 closes relative to the SmallBox boundaries (1.08379–1.08612).
+
+### Factual Correction (Critical)
+**BUYER conceded an error:** H6 #11 opened at 1.08707 and closed at 1.08513 — a bearish candle closing 19 pips below its open, not above. The BUYER's original claim that H6 #11 "closed above its open" was factually incorrect. The SELLER correctly identified this and the BUYER owned it in the rebuttal.
+
+### Assessment of Both Positions
+
+**BUYER's Bullish Case (revised):**
+- *Strengths:* H6 MABIF still reads UP across all three H6 candles; H6 river_center drifting up (0.08103 → 0.08116 → 0.08131); box floor (1.08392)not yet broken on close; low H1 volume suggests consolidation not breakdown; H6 #10 posted highest volume (48,982) on the pullback, not exhaustion.
+- *Weaknesses:* H6 #11 bearish candle acknowledged; lower-high/lower-low structure on H6 is valid bearish counter-evidence; H1 MABIF DOWN for 10 consecutive candles (#63–#72); H6 river width contracting (86.9 → 83.2 pips).
+- *Key Levels:* Entry 1.08480–1.08540; Trigger H1 close > 1.08612; Invalidation close < 1.08370; Target 1.09040 (~45 pips); R:R ~3:1.
+
+**SELLER's Bearish Case:**
+- *Strengths:* H6 #11 is bearish (open 1.08707 → close 1.08513); lower-high/lower-low structure confirmed; 1.08612 repeatedly tested without a close above; H1 MABIF DOWN solidly; volume decay across H6; tight risk definition.
+- *Weaknesses:* 9-pip stop at 1.08630 is impractically tight (inside single-bar noise); H1 #63 high did briefly exceed 1.08612; T2 target of 1.08200 is a somewhat arbitrary projection; volume pattern does not straightforwardly confirm exhaustion.
+- *Key Levels:* Entry 1.08520–1.08560; Stop 1.08630; Targets 1.08380 / 1.08200 / 1.08000; R:R up to ~6:1 to T3.
+
+### What Would Change the Conclusion
+- **Bullish confirmation:** Decisive H1 close above 1.08612 (box high), ideally above 1.08630–1.08650 to avoid wick noise.
+- **Bearish confirmation:** H1 close below 1.08379 (box low / Box #4 low).
+- **No trade:** Continued low-volume drift inside the box without a break of either boundary.
+
+### Recommendation
+**Wait for breakout confirmation.** Do not initiate a position solely on the current data. The highest-probability read remains consolidation, notdirectional break. If entering, the BUYER's setup (entry 1.08480–1.08540, stop below 1.08370, target 1.09040) offers a more realistic R:R (~3:1) than the SELLER's 9-pip stop structure, which is prone to false-outs in a 22-pip consolidation range.
+[2026.11.30 12:42:23] TIMER_TICK | State=INITIAL_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 12:42:23] Starting initial debate.
+[2026.11.30 12:42:24] Creating Debate and inserting Common Knowledge.
+[2026.11.30 12:43:38] Debate initialization failed.
+[2026.11.30 12:43:38] Initial debate request failed.
+[2026.11.30 12:46:07] TIMER_TICK | State=INITIAL_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 12:46:07] Starting initial debate.
+[2026.11.30 12:46:07] Creating Debate and inserting Common Knowledge.
+[2026.11.30 12:47:17] Debate initialized successfully.
+[2026.11.30 12:47:17] STATE_CHANGE | From=INITIAL_DEBATE | To=WAIT_INITIAL_OPINION | Reason=Initial debate started.
+[2026.11.30 12:47:17] Initial debate request completed. Waiting for initial Opinion.
+[2026.11.30 12:47:18] TIMER_TICK | State=WAIT_INITIAL_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:47:20] OPINION_CONFIRMED | OpinionID=1 | CandleID=72 | Symbol=EURUSD | Timeframe=H1
+[2026.11.30 12:47:20] STATE_CHANGE | From=WAIT_INITIAL_OPINION | To=SEND_NEXT | Reason=Initial Opinion confirmed.
+[2026.11.30 12:47:20] Initial Opinion confirmed | Remaining SEND-NEXT=3
+[2026.11.30 12:47:49] TIMER_TICK | State=SEND_NEXT | RemainingSENDNEXT=3
+[2026.11.30 12:47:49] SEND_NEXT_BEGIN | PreviousLastCandle=2023.01.31 05:00 | RemainingBefore=3
+[2026.11.30 12:48:18] SEND_NEXT_COMPLETED | NewLastCandle=2023.01.31 06:00 | H1Payload=YES | H6Payload=YES
+[2026.11.30 12:48:18] STATE_CHANGE | From=SEND_NEXT | To=START_DEBATE | Reason=Next candle appended.
+[2026.11.30 12:48:18] TIMER_TICK | State=START_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 12:48:18] Starting debate for candle 2023.01.31 06:00
+[2026.11.30 12:48:18] Creating Debate and inserting Common Knowledge.
+[2026.11.30 12:49:34] Debate initialization failed.
+[2026.11.30 12:49:34] Debate initialization failed.
+[2026.11.30 12:50:32] TIMER_TICK | State=START_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 12:50:32] Starting debate for candle 2023.01.31 06:00
+[2026.11.30 12:50:32] Creating Debate and inserting Common Knowledge.
+[2026.11.30 12:51:47] Debate initialization failed.
+[2026.11.30 12:51:47] Debate initialization failed.
+[2026.11.30 12:52:22] TIMER_TICK | State=START_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 12:52:22] Starting debate for candle 2023.01.31 06:00
+[2026.11.30 12:52:22] Creating Debate and inserting Common Knowledge.
+[2026.11.30 12:52:29] Debate initialized successfully.
+[2026.11.30 12:52:29] STATE_CHANGE | From=START_DEBATE | To=WAIT_OPINION | Reason=Debate started for current candle.
+[2026.11.30 12:52:29] Debate request completed. Waiting for Opinion.
+[2026.11.30 12:52:30] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:52:32] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:52:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:52:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:53:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:53:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:53:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:53:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:54:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:54:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:54:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:54:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:55:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:55:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:55:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:55:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:56:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:56:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:56:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:56:52] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:57:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:57:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:57:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:57:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:58:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:58:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:58:49] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:58:50] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 12:59:19] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 12:59:20] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:04:34] SIMULATION LOGGER READY | InitialState=IDLE
+[2026.11.30 18:08:47] STATE_CHANGE | From=IDLE | To=INITIAL_DEBATE | Reason=TAKE-DATE completed; initial dataset is ready.
+[2026.11.30 18:08:48] LATEST_OPINION_ARCHIVED | ID=1 | Symbol=EURUSD | Timeframe=H1 | Candle=72 | Theory=## MADS Debate Final Conclusion
+
+### Core Finding
+The market is at a **genuine decision zone** with no clear directional edge from current data alone. The resolution depends on the next 1–3 H1 closes relative to the SmallBox boundaries (1.08379–1.08612).
+
+### Factual Correction (Critical)
+**BUYER conceded an error:** H6 #11 opened at 1.08707 and closed at 1.08513 — a bearish candle closing 19 pips below its open, not above. The BUYER's original claim that H6 #11 "closed above its open" was factually incorrect. The SELLER correctly identified this and the BUYER owned it in the rebuttal.
+
+### Assessment of Both Positions
+
+**BUYER's Bullish Case (revised):**
+- *Strengths:* H6 MABIF still reads UP across all three H6 candles; H6 river_center drifting up (0.08103 → 0.08116 → 0.08131); box floor (1.08392)not yet broken on close; low H1 volume suggests consolidation not breakdown; H6 #10 posted highest volume (48,982) on the pullback, not exhaustion.
+- *Weaknesses:* H6 #11 bearish candle acknowledged; lower-high/lower-low structure on H6 is valid bearish counter-evidence; H1 MABIF DOWN for 10 consecutive candles (#63–#72); H6 river width contracting (86.9 → 83.2 pips).
+- *Key Levels:* Entry 1.08480–1.08540; Trigger H1 close > 1.08612; Invalidation close < 1.08370; Target 1.09040 (~45 pips); R:R ~3:1.
+
+**SELLER's Bearish Case:**
+- *Strengths:* H6 #11 is bearish (open 1.08707 → close 1.08513); lower-high/lower-low structure confirmed; 1.08612 repeatedly tested without a close above; H1 MABIF DOWN solidly; volume decay across H6; tight risk definition.
+- *Weaknesses:* 9-pip stop at 1.08630 is impractically tight (inside single-bar noise); H1 #63 high did briefly exceed 1.08612; T2 target of 1.08200 is a somewhat arbitrary projection; volume pattern does not straightforwardly confirm exhaustion.
+- *Key Levels:* Entry 1.08520–1.08560; Stop 1.08630; Targets 1.08380 / 1.08200 / 1.08000; R:R up to ~6:1 to T3.
+
+### What Would Change the Conclusion
+- **Bullish confirmation:** Decisive H1 close above 1.08612 (box high), ideally above 1.08630–1.08650 to avoid wick noise.
+- **Bearish confirmation:** H1 close below 1.08379 (box low / Box #4 low).
+- **No trade:** Continued low-volume drift inside the box without a break of either boundary.
+
+### Recommendation
+**Wait for breakout confirmation.** Do not initiate a position solely on the current data. The highest-probability read remains consolidation, notdirectional break. If entering, the BUYER's setup (entry 1.08480–1.08540, stop below 1.08370, target 1.09040) offers a more realistic R:R (~3:1) than the SELLER's 9-pip stop structure, which is prone to false-outs in a 22-pip consolidation range.
+[2026.11.30 18:08:48] TIMER_TICK | State=INITIAL_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 18:08:48] Starting initial debate.
+[2026.11.30 18:08:48] Submitting Debate initialization request.
+[2026.11.30 18:10:08] Debate Request ID captured: mt5_terminal_01-32760602101B60C76A4E41CB6B0D7C4B
+[2026.11.30 18:10:08] Debate request still pending. ID=mt5_terminal_01-32760602101B60C76A4E41CB6B0D7C4B
+[2026.11.30 18:10:08] Initial debate not completed. Request ownership retained.
+[2026.11.30 18:11:34] TIMER_TICK | State=INITIAL_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 18:11:34] Starting initial debate.
+[2026.11.30 18:11:34] Debate initialized successfully. ID=mt5_terminal_01-32760602101B60C76A4E41CB6B0D7C4B
+[2026.11.30 18:11:34] STATE_CHANGE | From=INITIAL_DEBATE | To=WAIT_INITIAL_OPINION | Reason=Initial debate started.
+[2026.11.30 18:11:34] Initial debate request completed. Waiting for initial Opinion.
+[2026.11.30 18:11:35] TIMER_TICK | State=WAIT_INITIAL_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:11:36] OPINION_CONFIRMED | OpinionID=1 | CandleID=72 | Symbol=EURUSD | Timeframe=H1
+[2026.11.30 18:11:36] STATE_CHANGE | From=WAIT_INITIAL_OPINION | To=SEND_NEXT | Reason=Initial Opinion confirmed.
+[2026.11.30 18:11:36] Initial Opinion confirmed | Remaining SEND-NEXT=3
+[2026.11.30 18:12:05] TIMER_TICK | State=SEND_NEXT | RemainingSENDNEXT=3
+[2026.11.30 18:12:05] SEND_NEXT_BEGIN | PreviousLastCandle=2023.01.31 05:00 | RemainingBefore=3
+[2026.11.30 18:12:32] SEND_NEXT_COMPLETED | NewLastCandle=2023.01.31 06:00 | H1Payload=YES | H6Payload=YES
+[2026.11.30 18:12:32] STATE_CHANGE | From=SEND_NEXT | To=START_DEBATE | Reason=Next candle appended.
+[2026.11.30 18:12:36] TIMER_TICK | State=START_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 18:12:36] Starting debate for candle 2023.01.31 06:00
+[2026.11.30 18:12:36] Submitting Debate initialization request.
+[2026.11.30 18:13:52] Debate Request ID captured: mt5_terminal_01-198744B55C46377638AB536A64031BE8
+[2026.11.30 18:13:52] Debate request still pending. ID=mt5_terminal_01-198744B55C46377638AB536A64031BE8
+[2026.11.30 18:13:52] Debate not completed. Request ownership retained.
+[2026.11.30 18:13:56] TIMER_TICK | State=START_DEBATE | RemainingSENDNEXT=3
+[2026.11.30 18:13:56] Starting debate for candle 2023.01.31 06:00
+[2026.11.30 18:13:56] Debate initialized successfully. ID=mt5_terminal_01-198744B55C46377638AB536A64031BE8
+[2026.11.30 18:13:56] STATE_CHANGE | From=START_DEBATE | To=WAIT_OPINION | Reason=Debate started for current candle.
+[2026.11.30 18:13:56] Debate request completed. Waiting for Opinion.
+[2026.11.30 18:14:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:14:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:14:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:14:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:15:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:15:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:15:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:15:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:16:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:16:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:16:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:16:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:17:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:17:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:17:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:17:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:18:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:18:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:18:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:18:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:19:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:19:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:19:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:19:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:20:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:20:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:20:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:20:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:21:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:21:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:21:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:21:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:22:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:22:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:22:54] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:22:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:23:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:23:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:23:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:23:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:24:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:24:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:24:54] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:24:56] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:25:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:25:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:25:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:25:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:26:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:26:26] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:26:58] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:27:00] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:27:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:27:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:27:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:27:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:28:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:28:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:28:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:28:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:29:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:29:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:29:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:29:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:30:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:30:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:30:58] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:31:00] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:31:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:31:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:31:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:31:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:32:24] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:32:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:32:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:32:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:33:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:33:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:33:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:33:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:34:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:34:27] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:34:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:34:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:35:24] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:35:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:35:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:35:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:36:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:36:26] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:36:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:36:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:37:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:37:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:37:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:37:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:38:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:38:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:38:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:38:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:39:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:39:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:39:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:39:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:40:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:40:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:40:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:40:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:41:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:41:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:41:54] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:41:56] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:42:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:42:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:42:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:42:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:43:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:43:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:43:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:43:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:44:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:44:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:44:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:44:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:45:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:45:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:45:54] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:45:56] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:46:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:46:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:46:54] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:46:57] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:47:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:47:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:47:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:47:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:48:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:48:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:48:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:48:56] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:49:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:49:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:49:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:49:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:50:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:50:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:50:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:50:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:51:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:51:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:51:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:51:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:52:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:52:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:52:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:52:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:53:25] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:53:47] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:53:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:53:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:54:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:54:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:54:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:54:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:55:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:55:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:55:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:55:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:56:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:56:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:56:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:56:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:57:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:57:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:57:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:57:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:58:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:58:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:58:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:58:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:59:24] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:59:26] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 18:59:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 18:59:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 19:00:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 19:00:26] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 19:00:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 19:00:55] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 19:01:23] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 19:01:25] TIMER_BYPASS | Reason=OPINION_PENDING
+[2026.11.30 19:01:53] TIMER_TICK | State=WAIT_OPINION | RemainingSENDNEXT=3
+[2026.11.30 19:01:55] TIMER_BYPASS | Reason=OPINION_PENDING
