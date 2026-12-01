@@ -1086,6 +1086,8 @@ def _run_role_turn(role, instruction=None, debate_context=None):
 # ============================================================
 
 def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
+    _mads_finish_trace("ORCHESTRATOR_STARTED")
+    
     if (
         isinstance(max_turns, bool)
         or not isinstance(max_turns, int)
