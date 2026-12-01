@@ -1086,7 +1086,12 @@ def _run_role_turn(role, instruction=None, debate_context=None):
 # ============================================================
 
 def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
-    _mads_finish_trace("ORCHESTRATOR_STARTED")
+    with open(
+        Path(__file__).resolve().parent.parent / "logs" / "orchestrator_start.log",
+        "a",
+        encoding="utf-8",
+    ) as f:
+        f.write("ORCHESTRATOR_STARTED\n")
     
     if (
         isinstance(max_turns, bool)
