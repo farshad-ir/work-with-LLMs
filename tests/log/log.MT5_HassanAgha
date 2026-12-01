@@ -77,6 +77,7 @@ bool SimulationPhase = false;
 string PendingDebateRequestId = "";
 long OpinionMaxIdBefore = 0;
 bool OpinionBaselineCaptured = false;
+int SimulationCycle = 0;
 
 
 
@@ -129,6 +130,34 @@ string SimulationStateText(const ENUM_SIMULATION_STATE state)
    return "UNKNOWN";
 }
 
+string ExecutionStepName(
+   const ENUM_SIMULATION_STATE state,
+   const int cycle
+)
+{
+   switch(state)
+   {
+      case SIM_INITIAL_DEBATE:
+         return "INITIAL_DEBATE";
+
+      case SIM_WAIT_INITIAL_OPINION:
+         return "WAIT_INITIAL_OPINION";
+
+      case SIM_SEND_NEXT:
+         return "SEND_NEXT_" + IntegerToString(cycle);
+
+      case SIM_START_DEBATE:
+         return "START_DEBATE_" + IntegerToString(cycle);
+
+      case SIM_WAIT_OPINION:
+         return "WAIT_OPINION_" + IntegerToString(cycle);
+   }
+
+   return "";
+}
+
+
+
 void SetSimulationState(
    const ENUM_SIMULATION_STATE nextState,
    const string reason
@@ -139,6 +168,50 @@ void SetSimulationState(
    if(previousState == nextState)
       return;
 
+   int nextCycle = SimulationCycle;
+
+   // Each SEND-NEXT starts a new simulation cycle.
+   if(nextState == SIM_SEND_NEXT)
+      nextCycle++;
+
+   // Complete the previous execution step.
+   if(previousState != SIM_IDLE &&
+      previousState != SIM_FINISHED)
+   {
+      string previousStep = ExecutionStepName(
+         previousState,
+         SimulationCycle
+      );
+
+      if(!g_eController.CompleteStep(previousStep))
+      {
+         Print(
+            "[EXECUTION] Could not complete previous step: ",
+            previousStep
+         );
+         return;
+      }
+   }
+
+   // Start the next execution step.
+   string nextStep = ExecutionStepName(
+      nextState,
+      nextCycle
+   );
+
+   if(nextStep != "")
+   {
+      if(!g_eController.BeginStep(nextStep))
+      {
+         Print(
+            "[EXECUTION] Could not begin next step: ",
+            nextStep
+         );
+         return;
+      }
+   }
+
+   SimulationCycle = nextCycle;
    SimulationState = nextState;
 
    m_log.Simulation(
@@ -943,6 +1016,8 @@ void HandleCabinOrder()
          // Start the complete simulation operation.
          if(!g_eController.BeginOperation("TAKE_DATE_SIMULATION"))
             return;
+
+         SimulationCycle = 0;
       
          // STEP 1: Validate input
          g_eController.BeginStep("VALIDATE_TAKE_DATE");
@@ -1614,19 +1689,7 @@ int OnInit()
       return INIT_FAILED;
    }
    
-   g_eController.BeginOperation("CONTROLLER_TEST");
-   
-   g_eController.BeginStep("TEST_STEP_1");
-   g_eController.CompleteStep("TEST_STEP_1");
-   
-   g_eController.BeginStep("TEST_STEP_2");
-   g_eController.AssociateRequestId(
-      "TEST_STEP_2",
-      "TEST_REQUEST_001"
-   );
-   g_eController.CompleteStep("TEST_STEP_2");
-   
-   g_eController.CompleteOperation();
+  
 
 
 
@@ -2287,9 +2350,12 @@ void Simulation()
       case SIM_FINISHED:
       {
          m_log.Simulation("Historical simulation finished.");
-
+      
          SimulationPhase = false;
-
+      
+         if(!g_eController.CompleteOperation())
+            Print("[EXECUTION] Could not complete simulation operation.");
+      
          return;
       }
    }
