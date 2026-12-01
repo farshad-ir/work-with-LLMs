@@ -99,7 +99,18 @@ private:
       return -1;
    }
 
-
+   //===============================================================
+   // Folder Exits
+   //===============================================================   
+   bool FolderExists(const string folder)
+   {
+      ResetLastError();
+   
+      bool is_file = FileIsExist(folder, FILE_COMMON);
+      int error_code = GetLastError();
+   
+      return (!is_file && error_code == 5018);
+   }
    //===============================================================
    // Convert step status to string
    //===============================================================
@@ -334,39 +345,40 @@ public:
    //===============================================================
    // Initialize controller
    //===============================================================
-   bool Initialize(const string rootFolder = "LLM-B")
+   bool Initialize(const string rootFolder)
    {
       m_initialized = false;
-
+   
+      if(rootFolder == "")
+         return false;
+   
       m_rootFolder = rootFolder;
-
-      if(!FolderCreate(m_rootFolder, FILE_COMMON) &&
-         !FileIsExist(m_rootFolder, FILE_COMMON))
+   
+      // Gateway has already created the root folder.
+      if(!FolderExists(m_rootFolder))
       {
-         Print("[EXECUTION] Cannot create root folder.");
+         Print("[EXECUTION] Gateway root folder does not exist: ", m_rootFolder);
          return false;
       }
-
-      string executionFolder =
-         m_rootFolder + "/ExecutionController";
-
-      if(!FolderCreate(executionFolder, FILE_COMMON) &&
-         !FileIsExist(executionFolder, FILE_COMMON))
+   
+      string executionFolder = m_rootFolder + "/ExecutionController";
+   
+      if(!FolderExists(executionFolder))
       {
-         Print("[EXECUTION] Cannot create execution folder.");
-         return false;
+         if(!FolderCreate(executionFolder, FILE_COMMON) &&
+            !FolderExists(executionFolder))
+         {
+            Print("[EXECUTION] Cannot create execution folder: ", executionFolder);
+            return false;
+         }
       }
-
-      m_stateFile =
-         executionFolder + "/execution_state.json";
-
-      m_logFile =
-         executionFolder + "/execution.log";
-
+   
+      m_stateFile = executionFolder + "/execution_state.json";
+      m_logFile = executionFolder + "/execution.log";
+   
       m_initialized = true;
-
       AppendLog("EXECUTION_CONTROLLER_INITIALIZED");
-
+   
       return true;
    }
 
