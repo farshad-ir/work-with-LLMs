@@ -1504,8 +1504,8 @@ int OnInit()
    Print("[INIT] HassanAgha started.");
 
 
-
-   if(!g_eController.Initialize())
+   
+   if(!g_eController.Initialize("LLM-LQ/" + InpGatewayFolderName))
    {
       Print("ExecutionController initialization failed");
       return INIT_FAILED;
