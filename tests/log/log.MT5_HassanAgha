@@ -940,76 +940,179 @@ void HandleCabinOrder()
    
       if(operation == "TAKE-DATE")
       {
+         // Start the complete simulation operation.
+         if(!g_eController.BeginOperation("TAKE_DATE_SIMULATION"))
+            return;
+      
+         // STEP 1: Validate input
+         g_eController.BeginStep("VALIDATE_TAKE_DATE");
+      
          string startText = order["start"].ToStr();
          string endText   = order["end"].ToStr();
-   
+      
          StringReplace(startText, "-", ".");
          StringReplace(endText, "-", ".");
-   
+      
          datetime startTime = StringToTime(startText);
          datetime endTime   = StringToTime(endText);
-   
+      
+         RequestedSendNextCount = (int)order["count"].ToInt();
+      
          if(startTime <= 0 || endTime <= 0 || startTime >= endTime)
          {
-            Print("[MT5-RESEND] Invalid date range.");
+            g_eController.FailStep(
+               "VALIDATE_TAKE_DATE",
+               "INVALID_DATE_RANGE",
+               "Invalid TAKE-DATE range."
+            );
+      
+            g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
             return;
          }
-
-         RequestedSendNextCount = (int) order["count"].ToInt();
-         
+      
          if(RequestedSendNextCount <= 0)
          {
-            Print("[MT5-RESEND] Invalid SEND-NEXT count.");
+            g_eController.FailStep(
+               "VALIDATE_TAKE_DATE",
+               "INVALID_COUNT",
+               "SEND-NEXT count must be greater than zero."
+            );
+      
+            g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
             return;
          }
-         
-         Print(
-            "[MT5-RESEND] Requested SEND-NEXT Count = ",
-            RequestedSendNextCount
-         );
-   
+      
+         g_eController.CompleteStep("VALIDATE_TAKE_DATE");
+      
+      
+         // STEP 2: Build historical candles
+         g_eController.BeginStep("BUILD_HISTORICAL_CANDLES");
+      
          if(!BuildCandleSeries(true, startTime, endTime))
          {
-            Print("[MT5-RESEND] Historical candle construction failed.");
+            g_eController.FailStep(
+               "BUILD_HISTORICAL_CANDLES",
+               "BUILD_FAILED",
+               "Historical candle construction failed."
+            );
+      
+            g_eController.FailOperation("HISTORICAL_CANDLE_BUILD_FAILED");
             return;
          }
-   
-         processed = GoSend("h1Candles", Create);
-   
-         if(processed && h6Candles != "")
-            processed = GoSend("h6Candles", Create);
-   
-         if(processed)
+      
+         g_eController.CompleteStep("BUILD_HISTORICAL_CANDLES");
+      
+      
+         // STEP 3: Send H1 candles
+         g_eController.BeginStep("SEND_H1_CANDLES");
+      
+         if(!GoSend("h1Candles", Create))
          {
-            SmallBoxRecord boxRecords[];
-   
-            if(!BuildSmallBoxRecords(
-               true,
-               startTime,
-               endTime,
-               boxRecords
-            ))
-            {
-               processed = false;
-            }
-            else if(!SendSmallBoxRecords(boxRecords, Create))
-            {
-               processed = false;
-            }
-         }
-   
-         if(processed)
-         {
-            LastCandle = BuiltLastCandle;
-         
-            SimulationPhase = true;
-            SetSimulationState(
-               SIM_INITIAL_DEBATE,
-               "TAKE-DATE completed; initial dataset is ready."
+            g_eController.FailStep(
+               "SEND_H1_CANDLES",
+               "GATEWAY_SEND_FAILED",
+               "H1 candle request failed."
             );
+      
+            g_eController.FailOperation("H1_SEND_FAILED");
+            return;
          }
-   
+      
+         string requestId = Gateway.GetLastCompletedRequestId();
+      
+         if(requestId != "")
+            g_eController.AssociateRequestId("SEND_H1_CANDLES", requestId);
+      
+         g_eController.CompleteStep("SEND_H1_CANDLES");
+      
+      
+         // STEP 4: Send H6 candles, if available
+         if(h6Candles != "")
+         {
+            g_eController.BeginStep("SEND_H6_CANDLES");
+      
+            if(!GoSend("h6Candles", Create))
+            {
+               g_eController.FailStep(
+                  "SEND_H6_CANDLES",
+                  "GATEWAY_SEND_FAILED",
+                  "H6 candle request failed."
+               );
+      
+               g_eController.FailOperation("H6_SEND_FAILED");
+               return;
+            }
+      
+            requestId = Gateway.GetLastCompletedRequestId();
+      
+            if(requestId != "")
+               g_eController.AssociateRequestId("SEND_H6_CANDLES", requestId);
+      
+            g_eController.CompleteStep("SEND_H6_CANDLES");
+         }
+      
+      
+         // STEP 5: Build SmallBoxes
+         g_eController.BeginStep("BUILD_SMALL_BOXES");
+      
+         SmallBoxRecord boxRecords[];
+      
+         if(!BuildSmallBoxRecords(
+            true,
+            startTime,
+            endTime,
+            boxRecords
+         ))
+         {
+            g_eController.FailStep(
+               "BUILD_SMALL_BOXES",
+               "BUILD_FAILED",
+               "SmallBox construction failed."
+            );
+      
+            g_eController.FailOperation("SMALLBOX_BUILD_FAILED");
+            return;
+         }
+      
+         g_eController.CompleteStep("BUILD_SMALL_BOXES");
+      
+      
+         // STEP 6: Send SmallBoxes
+         g_eController.BeginStep("SEND_SMALL_BOXES");
+      
+         if(!SendSmallBoxRecords(boxRecords, Create))
+         {
+            g_eController.FailStep(
+               "SEND_SMALL_BOXES",
+               "GATEWAY_SEND_FAILED",
+               "SmallBox request failed."
+            );
+      
+            g_eController.FailOperation("SMALLBOX_SEND_FAILED");
+            return;
+         }
+      
+         requestId = Gateway.GetLastCompletedRequestId();
+      
+         if(requestId != "")
+            g_eController.AssociateRequestId("SEND_SMALL_BOXES", requestId);
+      
+         g_eController.CompleteStep("SEND_SMALL_BOXES");
+      
+      
+         // Initial dataset is ready.
+         LastCandle = BuiltLastCandle;
+      
+         SimulationPhase = true;
+      
+         SetSimulationState(
+            SIM_INITIAL_DEBATE,
+            "TAKE-DATE completed; initial dataset is ready."
+         );
       }
+
+
+
       else if(operation == "SEND-NEXT")
       {
          if(LastCandle <= 0)
