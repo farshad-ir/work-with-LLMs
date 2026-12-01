@@ -602,6 +602,26 @@ public:
       return (m_steps[index].status == "COMPLETED");
    }
 
+   //===============================================================
+   // Mark the current operation as failed
+   //===============================================================
+   bool FailOperation(const string reason)
+   {
+      if(!m_initialized || m_operationStatus != "RUNNING")
+         return false;
+   
+      m_operationStatus = "FAILED";
+      m_currentStep = "";
+   
+      AppendLog(
+         "OPERATION_FAILED | ID=" + m_operationId +
+         " | Reason=" + reason
+      );
+   
+      return SaveState();
+   }
+
+
 
    //===============================================================
    // Complete the current operation
