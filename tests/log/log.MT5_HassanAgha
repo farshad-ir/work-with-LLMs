@@ -1177,13 +1177,61 @@ void HandleCabinOrder()
       
          // Initial dataset is ready.
          LastCandle = BuiltLastCandle;
-      
+         
          SimulationPhase = true;
-      
+         
          SetSimulationState(
             SIM_INITIAL_DEBATE,
             "TAKE-DATE completed; initial dataset is ready."
          );
+         
+         // Find the next available H1 candle from market history.
+         datetime nextCandleTime = 0;
+         
+         MqlRates nextRates[];
+         ArraySetAsSeries(nextRates, true);
+         
+         int nextCopied = CopyRates(
+            _Symbol,
+            PERIOD_H1,
+            LastCandle,
+            LastCandle + (30 * 86400),
+            nextRates
+         );
+         
+         if(nextCopied > 0)
+         {
+            for(int i = nextCopied - 1; i >= 0; i--)
+            {
+               if(nextRates[i].time >= LastCandle)
+               {
+                  nextCandleTime = nextRates[i].time;
+                  break;
+               }
+            }
+         }
+         
+         string nextCandleText = "NOT_FOUND";
+         
+         if(nextCandleTime > 0)
+         {
+            nextCandleText = TimeToString(
+               nextCandleTime,
+               TIME_DATE | TIME_MINUTES
+            );
+         }
+         
+         // Report successful processing and the next available candle.
+         m_log.Simulation(
+            "TAKE_DATE_PROCESSED"
+            " | LastSentCandleClose=" +
+            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+            " | NextAvailableH1Candle=" + nextCandleText
+         );
+         
+         processed = true;
+
+
       }
 
 
