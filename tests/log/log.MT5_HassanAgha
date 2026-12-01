@@ -36,6 +36,7 @@ input string InpGatewayFolderName = "LLM-B";
 #include "MT5_databaseSchema.mqh"
 #include "MT5_MADS_Setup.mqh"
 #include "MT5_Logger.mqh"
+#include "MT5-ExecutionController.mqh"
 
 //+------------------------------------------------------------------+
 //| Configuration                                                    |
@@ -49,6 +50,8 @@ input string InpGatewayFolderName = "LLM-B";
 //+------------------------------------------------------------------+
 CMT5DatabaseSchema schema;
 CMADSSetup MADS;
+CExecutionController g_eController;
+
 
 CMovingAverages g_ma_h1;
 CMovingAverages g_ma_h6;
@@ -1499,6 +1502,31 @@ int OnInit()
 
 
    Print("[INIT] HassanAgha started.");
+
+
+
+   if(!g_eController.Initialize())
+   {
+      Print("ExecutionController initialization failed");
+      return INIT_FAILED;
+   }
+   
+   g_eController.BeginOperation("CONTROLLER_TEST");
+   
+   g_eController.BeginStep("TEST_STEP_1");
+   g_eController.CompleteStep("TEST_STEP_1");
+   
+   g_eController.BeginStep("TEST_STEP_2");
+   g_eController.AssociateRequestId(
+      "TEST_STEP_2",
+      "TEST_REQUEST_001"
+   );
+   g_eController.CompleteStep("TEST_STEP_2");
+   
+   g_eController.CompleteOperation();
+
+
+
 
    return INIT_SUCCEEDED;
 }
