@@ -1,6 +1,9 @@
 import json
 import time
 from datetime import datetime, timezone
+from pathlib import Path
+from threading import Lock
+
 
 import httpx
 
@@ -17,6 +20,50 @@ MAX_DEBATE_TURNS = 50
 MAX_TOOL_CALLS_PER_TURN = 10
 CONSUMER_ID = "mt5"
 
+# ============================================================
+# MADS FINISH diagnostic log
+# ============================================================
+
+_MADS_FINISH_LOG_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "logs"
+    / "mads_finish_trace.log"
+)
+
+_MADS_FINISH_LOG_LOCK = Lock()
+
+
+def _mads_finish_trace(stage, **details):
+    try:
+        timestamp = datetime.now(
+            timezone.utc
+        ).isoformat()
+
+        detail_text = _json(details) if details else ""
+
+        line = (
+            f"{timestamp} | "
+            f"[MADS_FINISH_TRACE] | "
+            f"{stage} | "
+            f"{detail_text}\n"
+        )
+
+        _MADS_FINISH_LOG_PATH.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        with _MADS_FINISH_LOG_LOCK:
+            with _MADS_FINISH_LOG_PATH.open(
+                "a",
+                encoding="utf-8",
+            ) as file:
+                file.write(line)
+
+    except Exception:
+        # Diagnostic logging must never interrupt MADS.
+        pass
+        
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -692,6 +739,15 @@ def _process_control(
         return next_role
 
     if action == "FINISH":
+
+        ##[MADS_FINISH_TRACE]
+        _mads_finish_trace(
+            "ENTER_FINISH",
+            role=role,
+            tool_call_id=tool_call_id,
+        )
+
+        
         if next_role != "NONE":
             raise ValueError(
                 "next_role must be NONE when action is FINISH."
@@ -702,6 +758,13 @@ def _process_control(
                 "CRITIC must provide final_result."
             )
 
+        ##[MADS_FINISH_TRACE]
+        _mads_finish_trace(
+            "VALIDATION_PASSED",
+            next_role=next_role,
+            has_final_result=bool(final_result),
+        )
+        
         _append_debate(
             role="CRITIC",
             event_type="TOOL_REQUEST",
@@ -712,16 +775,49 @@ def _process_control(
             tool_call_id=tool_call_id,
         )
         
+
+        ##[MADS_FINISH_TRACE]
+        _mads_finish_trace(
+            "REFERENCE_CHECK",
+            reference_h1_id=reference_h1_id,
+        )
+
         if reference_h1_id is None:
+            _mads_finish_trace(
+                "REFERENCE_MISSING",
+            )
+
             raise ValueError(
                 "Cannot finish debate without an H1 reference."
             )
 
 
-        opinion_id = _insert_final_opinion(
-            reference_h1_id,
-            final_result,
+        _mads_finish_trace(
+            "BEFORE_OPINION_INSERT",
+            reference_h1_id=reference_h1_id,
         )
+
+        try:
+            opinion_id = _insert_final_opinion(
+                reference_h1_id,
+                final_result,
+            )
+
+            _mads_finish_trace(
+                "OPINION_INSERT_SUCCESS",
+                reference_h1_id=reference_h1_id,
+                opinion_id=opinion_id,
+            )
+
+        except Exception as exc:
+            _mads_finish_trace(
+                "OPINION_INSERT_ERROR",
+                reference_h1_id=reference_h1_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+
+            raise
 
         
         _append_debate(
@@ -741,6 +837,11 @@ def _process_control(
             content=final_result,
         )
 
+        _mads_finish_trace(
+            "FINISH_COMPLETED",
+            opinion_id=opinion_id,
+        )
+        
         return None
 
     raise ValueError(

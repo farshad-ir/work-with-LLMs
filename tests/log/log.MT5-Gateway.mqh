@@ -2335,7 +2335,202 @@ public:
    {
       return GatewayExecuteRequest(body);
    }
-   
+      string GetActiveRequestId()
+   {
+      return m_requestId;
+   }
+
+   string GetLastCompletedRequestId()
+   {
+      return m_lastRequestId;
+   }
+
+   bool ReadResponse(
+      const string requestId,
+      CJAVal &result
+   )
+   {
+      if(requestId == "")
+         return false;
+
+      string receivedFile =
+         m_receivedDir + "/" + requestId + ".json";
+
+      if(!FileIsExist(receivedFile, FILE_COMMON))
+         return false;
+
+      int h = FileOpen(
+         receivedFile,
+         FILE_READ | FILE_TXT | FILE_COMMON | FILE_UNICODE
+      );
+
+      if(h == INVALID_HANDLE)
+         return false;
+
+      string content = "";
+
+      while(!FileIsEnding(h))
+         content += FileReadString(h);
+
+      FileClose(h);
+
+      if(content == "")
+         return false;
+
+      string status;
+      string responseId;
+
+      if(!GatewayParsePollResponse(
+         content,
+         m_clientId,
+         requestId,
+         status,
+         responseId
+      ))
+         return false;
+
+      if(status != "COMPLETED" &&
+         status != "FAILED" &&
+         status != "CANCELLED")
+         return false;
+
+      if(!result.Deserialize(content))
+         return false;
+
+      return true;
+   }
+
+   bool CheckRequest(
+      const string requestId,
+      string &status
+   )
+   {
+      status = "UNKNOWN";
+
+      if(requestId == "")
+         return false;
+
+      // -----------------------------------------
+      // 1. آیا پاسخ نهایی در received موجود است؟
+      // -----------------------------------------
+
+      string receivedFile =
+         m_receivedDir + "/" + requestId + ".json";
+
+      if(FileIsExist(receivedFile, FILE_COMMON))
+      {
+         CJAVal response;
+
+         if(!ReadResponse(requestId, response))
+            return false;
+
+         status = response["status"].ToStr();
+
+         return true;
+      }
+
+      // -----------------------------------------
+      // 2. آیا پاسخ موقت هنوز در Gateway وجود دارد؟
+      // -----------------------------------------
+
+      if(FileIsExist(m_responseFile, FILE_COMMON))
+      {
+         if(GatewayValidateSavedResponse(
+            m_clientId,
+            requestId
+         ))
+         {
+            if(!GatewayCopySavedResponseToReceived(requestId))
+               return false;
+
+            CJAVal response;
+
+            if(!ReadResponse(requestId, response))
+               return false;
+
+            status = response["status"].ToStr();
+
+            return true;
+         }
+      }
+
+      // -----------------------------------------
+      // 3. آیا درخواست هنوز در فایل جاری وجود دارد؟
+      // -----------------------------------------
+
+      string storedClientId;
+      string storedRequestId;
+
+      if(!GatewayLoadPendingRequest(
+         storedClientId,
+         storedRequestId
+      ))
+      {
+         status = "UNKNOWN";
+         return true;
+      }
+
+      if(storedRequestId != requestId)
+      {
+         status = "UNKNOWN";
+         return true;
+      }
+
+      // -----------------------------------------
+      // 4. بررسی وضعیت پایدار Gateway
+      // -----------------------------------------
+
+      string savedState;
+
+      if(!GatewayLoadState(savedState))
+         return false;
+
+      if(savedState == "IDLE" ||
+         savedState == "CREATED" ||
+         savedState == "SENDING" ||
+         savedState == "SENT" ||
+         savedState == "PROCESSING")
+      {
+         status = "PENDING";
+         return true;
+      }
+
+      status = "UNKNOWN";
+
+      return true;
+   }
+
+   bool AcknowledgeConsumption(const string requestId)
+   {
+      if(requestId == "")
+         return false;
+
+      string receivedFile =
+         m_receivedDir + "/" + requestId + ".json";
+
+      if(!FileIsExist(receivedFile, FILE_COMMON))
+         return false;
+
+      if(!FileDelete(receivedFile, FILE_COMMON))
+      {
+         Print(
+            "[GATEWAY] Cannot acknowledge response consumption. ID=",
+            requestId,
+            " Error=",
+            GetLastError()
+         );
+
+         return false;
+      }
+
+      Print(
+         "[GATEWAY] Response consumed. request_id=",
+         requestId
+      );
+
+      return true;
+   }
+
    bool ReadLastResponse(CJAVal &result)
    {
       if(m_lastRequestId == "")
