@@ -777,7 +777,7 @@ def _process_control(
         
 
         ##[MADS_FINISH_TRACE]
-         _mads_finish_trace(
+        _mads_finish_trace(
             "REFERENCE_CHECK",
             reference_h1_id=reference_h1_id,
         )
