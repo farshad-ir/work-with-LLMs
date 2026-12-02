@@ -304,6 +304,40 @@ def _load_role_instructions(role):
         conn.close()
 
 
+
+def _load_system_instruction(name):
+    conn = _connect()
+
+    try:
+        row = conn.execute(
+            """
+            SELECT instruction
+            FROM System_Instructions
+            WHERE name = ?
+              AND enabled = 1
+            """,
+            (name,),
+        ).fetchone()
+
+        if row is None:
+            raise RuntimeError(
+                f"Enabled System_Instructions record not found: {name}"
+            )
+
+        instruction = str(row["instruction"] or "").strip()
+
+        if not instruction:
+            raise RuntimeError(
+                f"System instruction is empty: {name}"
+            )
+
+        return instruction
+
+    finally:
+        conn.close()
+
+
+
 def _build_transcript():
     events = _load_debate()
 
