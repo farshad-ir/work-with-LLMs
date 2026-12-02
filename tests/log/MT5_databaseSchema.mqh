@@ -268,7 +268,7 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_MAX_TURNS_EVENT\",\"instruction\":\"MADS stopped after reaching the maximum of {MAX_TURNS} turns.\",\"enabled\":1},"
 
-   "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMEN\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\",\"enabled\":1}"
+   "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMENT\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\",\"enabled\":1}"
 
    "]";
 
