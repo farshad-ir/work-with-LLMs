@@ -129,7 +129,6 @@ const string CMT5DatabaseSchema::SMALL_BOXES_UNIQUE =
 //+------------------------------------------------------------------+
 const string CMT5DatabaseSchema::OPINIONS_COLUMNS =
    "["
-   "{\"name\":\"opinion_id\",\"type\":\"INTEGER\"},"
    "{\"name\":\"created_at\",\"type\":\"TEXT\"},"
    "{\"name\":\"symbol\",\"type\":\"TEXT\"},"
    "{\"name\":\"timeframe\",\"type\":\"TEXT\"},"
