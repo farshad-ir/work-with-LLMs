@@ -6,6 +6,8 @@ import secrets
 import asyncio
 import re
 from datetime import datetime, timezone
+from app.gateway_logging import log_model_usage
+
 
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -103,83 +105,6 @@ if RESPONSE_BUFFER_MODE == "buffered" and not RESPONSE_BUFFER_TOKEN:
 
 
 _SHORT_LOG_LOCK = Lock()
-
-
-def _short_gateway_log(
-    model: str,
-    provider: str,
-    value: int | str,
-) -> None:
-    enabled = get_env_value("GATEWAY_SHORT_LOG_ENABLED").strip().lower()
-
-    if enabled not in ("1", "true", "yes", "on"):
-        return
-
-    log_dir = Path(__file__).resolve().parent.parent / "logs"
-    log_path = log_dir / "gateway.log"
-
-    model = str(model).replace(",", "_").replace("\n", " ")
-    provider = str(provider).replace(",", "_").replace("\n", " ")
-    value = str(value).replace(",", "_").replace("\n", " ")
-
-    if value == "provider_connection_error":
-        value = "(WebErr)"
-    elif value.isdigit():
-        if len(value) == 3 and value[0] in ("4", "5"):
-            value = f"({value})"
-        else:
-            value = f"{int(value):,}"
-    elif value in ("TiOut", "WebErr"):
-        value = f"({value})"
-    elif value.startswith("(") and value.endswith(")"):
-        pass
-    elif value:
-        value = f"({value[:8]})"
-
-    new_line = f"{value:<10} {provider:<15} {model}"
-
-    temp_path = None
-
-    try:
-        log_dir.mkdir(parents=True, exist_ok=True)
-
-        with _SHORT_LOG_LOCK:
-
-            if log_path.exists():
-                lines = log_path.read_text(
-                    encoding="utf-8"
-                ).splitlines()
-            else:
-                lines = []
-
-            # Keep the newest 39 lines and append the new one.
-            lines = (lines + [new_line])[-40:]
-
-            # Write atomically to avoid a partially written log.
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=log_dir,
-                prefix=".gateway.log.",
-                suffix=".tmp",
-                delete=False,
-            ) as file:
-
-                temp_path = Path(file.name)
-
-                file.write("\n".join(lines) + "\n")
-                file.flush()
-                os.fsync(file.fileno())
-
-            os.chmod(temp_path,0o640)
-            os.replace(temp_path, log_path)
-
-    except OSError as exc:
-        _gateway_log(f"[SHORT LOG] Could not write log: {exc}")
-
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
 
 
 
@@ -1281,7 +1206,8 @@ def _record_rotation_result(
         else:
             value = error_type or "ERROR"
 
-        _short_gateway_log(
+        log_model_usage(
+            consumer=consumer_id,
             model=model_name,
             provider=provider_name,
             value=value,
