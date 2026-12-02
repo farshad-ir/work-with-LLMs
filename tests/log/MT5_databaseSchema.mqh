@@ -268,8 +268,8 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_MAX_TURNS_EVENT\",\"instruction\":\"MADS stopped after reaching the maximum of {MAX_TURNS} turns.\",\"enabled\":1},"
 
-   "{\"name\":\"MADS_H1_CANDLE_LIMIT\",\"instruction\":\"Before requesting market data through LLM-SELQ, determine the current number of available records in the H1 candle table. You must not request more H1 candles than the number of available records. The LLM-SELQ limit parameter represents the number of recent H1 candles to retrieve.\",\"enabled\":1}"
-   
+   "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMEN\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\",\"enabled\":1}"
+
    "]";
 
 
