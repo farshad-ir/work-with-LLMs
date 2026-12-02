@@ -13,6 +13,8 @@ The historical experiment must be capable of evaluating trading decisions mechan
 
 The experiment should help us evaluate both the quality of LLM reasoning and the trading performance of the resulting decisions.
 
+An additional objective is to make the reasoning performance of individual LLM models traceable and comparable, including when different models are assigned to the same role or used in successive stages of a debate.
+
 ---
 
 ## 2. System Architecture
@@ -31,6 +33,8 @@ The MT5 Expert Advisor is responsible for:
 - Detecting when a new opinion has been saved.
 - Managing simulated trades during historical experiments.
 - Recording trade-related events and results.
+- Receiving completed debate results and their Markdown archives.
+- Maintaining the accumulated Markdown debate logs in the MT5 debate log folder.
 
 ### 2.2 Python Gateway
 
@@ -38,13 +42,19 @@ The Python Gateway is responsible for:
 
 - Receiving requests from MT5.
 - Coordinating communication with LLM providers.
-- Managing the debate sequence.
+- Preparing and managing the temporary Debate data.
+- Clearing the previous temporary Debate data before a new debate.
+- Inserting the required general knowledge into the Debate data before the debate starts.
+- Coordinating the debate sequence.
 - Sending messages to the appropriate LLM roles.
+- Recording every debate interaction in the correct sequence.
+- Recording the actual model used for every individual role execution.
 - Retrieving previous analytical opinions through LLM-SELQ.
-- Collecting the final Critic response.
+- Coordinating the Critic's production of the final textual opinion and structured JSON.
 - Saving the final opinion and its structured JSON representation.
-- Maintaining the temporary Debate data.
-- Producing a readable Markdown archive of completed debates.
+- Recording the final debate result in the Debate data.
+- Producing a readable Markdown archive of the completed debate.
+- Returning the final result and Markdown archive to MT5 as part of the response to the original request.
 
 ### 2.3 Cabin
 
@@ -54,8 +64,8 @@ It is responsible for:
 
 - Receiving commands and requests.
 - Delivering responses and generated files.
-- Returning the final opinion and debate archive to the requester.
-- Providing access to relevant experiment outputs.
+- Returning relevant experiment outputs to the requester.
+- Providing access to relevant experiment results.
 
 ### 2.4 LLM Providers
 
@@ -63,7 +73,18 @@ Different LLM models may be assigned to different roles.
 
 The model assigned to a role is not necessarily fixed. Model selection must remain configurable so that we can evaluate different models and combinations.
 
-The actual model used must be recorded for every individual debate sequence.
+The actual model used must be recorded for every individual role execution.
+
+This requirement applies even when:
+
+- The same role is executed multiple times.
+- Different models are assigned to successive executions of the same role.
+- Different Critic models participate in different review stages.
+- A model is used for the final opinion or structured JSON generation.
+
+Recording only one model name for the entire debate or for an entire role is insufficient.
+
+The system must preserve the exact model identity associated with each individual execution.
 
 ---
 
@@ -85,16 +106,24 @@ These tables preserve the system's analytical opinions, simulated or live trade 
 
 Python manages the temporary `Debate` data used during an active consultation.
 
-The Debate data contains the complete sequence of interactions, including:
+The Debate data represents the complete record of the current debate and contains:
 
+- General knowledge inserted before the debate starts.
 - Debate messages.
 - Speaker and role information.
-- Model information.
+- Actual model information for every individual role execution.
 - LLM-SELQ requests and results.
 - Debate sequence ordering.
 - Relevant control and execution information.
+- The final textual opinion.
+- The final structured JSON, where applicable.
+- The final debate result and completion information.
 
-The permanent database and the temporary debate data have different responsibilities and should not be confused.
+The Debate data is temporary and is prepared again for each new debate.
+
+The Markdown debate archive is generated from the completed Debate data and is delivered to MT5 for permanent log storage.
+
+The permanent database tables and temporary debate data have different responsibilities and should not be confused.
 
 ---
 
@@ -188,7 +217,9 @@ Relevant roles may request previous opinions when they need historical analytica
 
 The request and its result must both be recorded in the Debate data.
 
-This allows us to reconstruct what information was available to each role during the debate.
+The record must make it possible to determine which information was retrieved and made available during the debate.
+
+Where the retrieval is associated with a particular role execution, that execution and its actual model identity must remain traceable.
 
 ---
 
@@ -208,38 +239,67 @@ The workflow is not limited to one fixed model per role.
 
 Different models may be used for different sequences, including different models for successive Critic responses.
 
-### 7.1 Sequence Information
+### 7.1 Debate Preparation
 
-Every debate sequence must record:
+Before a new debate begins, the Python Gateway must prepare the temporary Debate data.
+
+The preparation sequence is:
+
+1. Clear the previous temporary Debate data.
+2. Insert the general knowledge required for the new debate.
+3. Complete the necessary debate initialization.
+4. Send the debate instruction to the Orchestrator.
+5. Begin the debate sequence.
+
+The general knowledge must therefore be part of the Debate record and available for inclusion in the final Markdown archive.
+
+Clearing the temporary Debate data must not delete or affect previously generated Markdown archives stored by MT5.
+
+### 7.2 Sequence Information
+
+Every individual debate sequence or role execution must record:
 
 - Sequence number.
 - Speaker or role.
-- Model name.
+- Actual model name used.
 - Message content.
 - Relevant request or response information.
+- Relevant execution information.
 
 The model name must be recorded for every individual sequence.
 
-It is not sufficient to record only one model name for the entire debate because the model assigned to a role may change during the debate.
+It is not sufficient to record only one model name for the entire debate or one model name for each role.
 
-### 7.2 Final Critic Decision
+For example, if the Critic is executed twice using two different models, both executions must have their own model identities in the Debate data.
 
-The final Critic response is responsible for producing:
+The same rule applies to Buyer, Seller, and any additional roles introduced in the future.
 
-1. A textual analytical opinion.
-2. A structured JSON representation of the trading decision.
+The actual model identity must be preserved rather than relying only on a configured role assignment. If the provider returns a specific model identifier, that identifier should be recorded.
 
-Both outputs must be saved together in the same `Opinions` record.
+### 7.3 Final Critic Output
 
-The textual opinion is used for human-readable analysis and future LLM-SELQ retrieval.
+The Critic is responsible for producing the complete final output of the debate.
 
-The JSON is used for structured processing and historical trade simulation.
+The final output consists of:
+
+1. A comprehensive textual analytical opinion.
+2. A corresponding structured JSON representation of the trading decision.
+
+Both outputs must represent the same final decision and must be delivered to the Orchestrator.
+
+The Orchestrator is responsible for coordinating this process and ensuring that both outputs are received and stored together.
+
+The implementation method used to obtain these two outputs is left to the Orchestrator. The workflow does not prescribe whether this requires multiple Critic interactions or a single coordinated request.
+
+The actual model used for each Critic execution involved in producing the final output must be recorded separately.
+
+Both final outputs must also be recorded in the Debate data as part of the completed debate record.
 
 ---
 
 ## 8. Final Opinion and Structured JSON
 
-When the Critic reaches its final decision, it must produce both the textual opinion and the structured JSON.
+When the Critic completes its final decision, the system must have both the textual opinion and the structured JSON.
 
 The JSON must support independent BUY and SELL scenarios.
 
@@ -298,63 +358,136 @@ The record must also contain the required opinion type and H1 `candle_reference`
 
 LLM-SELQ retrieves the textual opinion only. The JSON remains available for structured processing by MT5 and the historical simulation engine.
 
+The final textual opinion and JSON must also be included in the completed Debate data so that the Markdown archive can represent the complete final result.
+
 ---
 
-## 9. Debate Archive
+## 9. Debate Archive and MT5 Log Storage
 
-The complete Debate data must remain available as the authoritative record of the debate.
+The completed Debate data is the authoritative record of the debate.
 
-After a debate is completed, the system must generate a readable Markdown archive.
+After a debate is completed and all relevant information has been recorded, the Python Gateway must generate a readable Markdown representation of the debate.
+
+This Markdown report is then delivered to MT5 as part of the response to the original debate request.
+
+MT5 is responsible for maintaining the accumulated debate logs in its dedicated debate log folder.
 
 ### 9.1 Archive Purpose
 
-The Markdown file is a human-readable representation of the debate.
+The Markdown report is a human-readable representation of the completed debate.
 
 It is not a replacement for the complete Debate data.
 
-The permanent Debate data retains the full technical and operational details, while the Markdown archive presents the meaningful debate content in an organized format.
+The Debate data retains the full technical and operational details, while the Markdown report presents the meaningful debate content in an organized and readable format.
 
 ### 9.2 Archive Content
 
-The Markdown archive should contain:
+The Markdown report must contain:
 
 - Debate title and identification.
+- Relevant general knowledge provided before the debate.
 - Sequence order.
-- Speaker or role.
-- Model name for every sequence.
+- Speaker or role for every execution.
+- Actual model name for every execution.
 - Message content.
 - Relevant LLM-SELQ requests and retrieved results.
 - Important transitions between roles.
+- Final textual opinion.
+- Final structured JSON.
+- Relevant debate completion information.
 
-The archive should make it clear which model is speaking at every stage.
+The report must make it clear which model is responsible for each message.
+
+This is particularly important when different models are used for successive executions of the same role.
 
 For example:
 
-"Critic is now speaking, using Model X."
+```markdown
+## Debate Sequence
 
-This is particularly important when different models are used for successive sequences of the same role.
+### Sequence 1
+- Role: Buyer
+- Model: Model A
+- Content:
+  ...
+
+### Sequence 2
+- Role: Seller
+- Model: Model B
+- Content:
+  ...
+
+### Sequence 3
+- Role: Critic — First Review
+- Model: Model A
+- Content:
+  ...
+
+### Sequence 4
+- Role: Critic — Second Review
+- Model: Model C
+- Content:
+  ...
+
+### Final Opinion
+- Role: Critic
+- Model: Model C
+- Content:
+  ...
+
+### Structured JSON
+...
+```
+
+The example is illustrative. Actual role names, sequence numbers, and model identities must come from the recorded Debate data.
 
 ### 9.3 Archive Formatting
 
-The Markdown file should be organized using:
+The Markdown report should be organized using:
 
 - A clear title.
 - Appropriate section headings.
 - Tables where useful.
 - Readable paragraphs.
 - Clearly separated debate sequences.
+- Explicit role and model identification for every individual execution.
 
 Unnecessary technical control information may be omitted or summarized, provided that the meaningful debate history remains understandable.
 
-### 9.4 File Storage and Rotation
+### 9.4 Delivery to MT5
 
-The Markdown archives must be stored in the `debate` folder.
+After generating the Markdown report, the Python Gateway must include it in the response to the original debate request.
 
-Each archive file must be limited to a maximum size of 5 MB.
+The response delivered to MT5 must provide:
 
-When the current file reaches the size limit, a new archive file must be created.
+- The final debate result.
+- The final textual opinion and structured JSON, as required by the response contract.
+- The completed Markdown debate report.
 
-The completed Markdown archive must be returned to Cabin as part of the debate result.
+MT5 must receive the Markdown report and store it in its dedicated debate log folder.
+
+The Markdown report must not be treated as a Cabin-only output. Delivery to MT5 is an explicit part of the workflow.
+
+### 9.5 Accumulated Log Storage and File Rotation
+
+MT5 must maintain an accumulated history of completed debate reports in its debate log folder.
+
+Each newly received Markdown report must be appended to the accumulated debate logs.
+
+The storage mechanism must preserve previous debate reports and must not overwrite earlier reports when a new debate is completed.
+
+Each accumulated log file must be limited to a maximum size of 5 MB.
+
+When appending a new report would exceed the 5 MB limit, MT5 must create a new log file and continue accumulating reports there.
+
+This ensures that:
+
+- Previous debate reports remain available.
+- New debate reports are added to the archive.
+- Log files remain within the defined size limit.
+- The history of debates is preserved across multiple consultations.
+
+The temporary Debate data may be cleared for the next debate without affecting the accumulated Markdown logs maintained by MT5.
 
 ---
 
@@ -379,7 +512,7 @@ Historical experiments operate on past market data.
 
 It is not possible to execute real broker trades on historical candles as though the market were still at that time.
 
-Therefore, **all trades generated during the historical experiment must be simulated (paper trades).**
+Therefore, all trades generated during the historical experiment must be simulated (paper trades).
 
 The system must not send real trading orders to the broker during historical simulation.
 
@@ -476,17 +609,23 @@ It must convert the final structured decisions into simulated trades and evaluat
 The general workflow is:
 
 1. Select the historical market context.
-2. Initiate the LLM debate.
-3. Retrieve relevant previous analytical opinions when necessary.
-4. Complete the Buyer/Seller/Critic debate.
-5. Generate the final textual opinion and structured JSON.
-6. Save the final opinion and JSON in the `Opinions` table.
-7. Interpret the structured JSON as simulated trade scenarios.
-8. Create the corresponding records in `Trades`.
-9. Record the relationships in `Opinion_Trade`.
-10. Advance simulated trades using historical market prices.
-11. Record trade events in the `trade` log folder.
-12. Evaluate the resulting trading performance.
+2. Prepare the temporary Debate data by clearing the previous debate and inserting the required general knowledge.
+3. Initiate the LLM debate.
+4. Retrieve relevant previous analytical opinions when necessary.
+5. Complete the Buyer/Seller/Critic debate.
+6. Record every individual role execution, including its actual model identity.
+7. Generate the final textual opinion and structured JSON through the Critic.
+8. Save the final opinion and JSON in the `Opinions` table.
+9. Record the completed debate result in the Debate data.
+10. Generate the Markdown debate report.
+11. Return the final result and Markdown report to MT5.
+12. Append the report to the accumulated MT5 debate logs.
+13. Interpret the structured JSON as simulated trade scenarios.
+14. Create the corresponding records in `Trades`.
+15. Record the relationships in `Opinion_Trade`.
+16. Advance simulated trades using historical market prices.
+17. Record trade events in the `trade` log folder.
+18. Evaluate the resulting trading performance.
 
 The process must be repeatable and sufficiently documented to allow comparison between different experiment configurations.
 
@@ -533,6 +672,9 @@ Relevant evaluation questions include:
 - Does the Critic identify weaknesses in the Buyer and Seller arguments?
 - Does the final opinion follow logically from the debate?
 - Are the conclusions consistent with relevant historical information?
+- Which model produces stronger arguments in a given role?
+- Which model identifies weaknesses in other roles more effectively?
+- Does a model's reasoning quality change between initial analysis, review, and final decision stages?
 
 The Markdown debate archives provide a useful source for reviewing these aspects.
 
@@ -560,11 +702,17 @@ The system should make it possible to compare:
 
 - Different LLM models.
 - Different model combinations.
+- Different models performing the same role.
+- Different models performing different stages of the same role.
 - Different role definitions.
 - Different prompts.
 - Different knowledge configurations.
 
-This comparison must consider both reasoning quality and simulated trading performance.
+Model comparison must use the actual model identity recorded for each individual execution, not merely the configured model name for a role.
+
+For example, it must be possible to compare two different models used as Critic in successive review stages.
+
+The comparison should consider both the quality of each model's reasoning and the resulting final trading decisions.
 
 A model that produces convincing debate messages is not necessarily a model that generates profitable trading decisions.
 
@@ -578,20 +726,29 @@ The following principles govern the implementation:
 
 1. MT5 owns the permanent database tables.
 2. Python manages the temporary Debate data and LLM communication.
-3. The final Critic response produces both textual opinion and structured JSON.
-4. Both outputs are saved in the same `Opinions` record.
-5. LLM-SELQ retrieves analytical textual opinions only.
-6. Simple opinions must not be included in analytical debate retrieval.
-7. Every debate sequence must record its actual model name.
-8. The complete Debate data remains the authoritative debate record.
-9. Markdown archives provide a readable representation of completed debates.
-10. Historical experiments use simulated trades only.
-11. Historical simulation must never send real broker orders.
-12. `Trades`, `Opinion_Trade`, and the `trade` log folder have distinct responsibilities.
-13. Trade results must be mechanically determined using historical market data and predefined simulation rules.
-14. Human intervention must not replace the automated trading decision process during the experiment.
-15. Changes to models, roles, prompts, and knowledge must be traceable.
-16. The experiment must evaluate both reasoning quality and trading performance.
+3. The temporary Debate data is cleared before each new debate.
+4. Required general knowledge is inserted into the Debate data before the debate starts.
+5. Every debate interaction is recorded in its correct sequence.
+6. Every individual role execution records its actual model identity.
+7. Different executions of the same role may use different models and must remain distinguishable.
+8. The Critic is responsible for producing both the final textual opinion and structured JSON.
+9. Both final outputs are saved in the same `Opinions` record.
+10. The completed final result is also preserved in the Debate data.
+11. LLM-SELQ retrieves analytical textual opinions only.
+12. Simple opinions must not be included in analytical debate retrieval.
+13. The complete Debate data remains the authoritative record of the current debate.
+14. A readable Markdown report is generated after the debate is completed.
+15. The Markdown report includes the actual model name for every individual role execution.
+16. The Markdown report is delivered to MT5 as part of the debate response.
+17. MT5 maintains accumulated Markdown debate logs and applies the 5 MB file rotation limit.
+18. Clearing temporary Debate data must not affect previously accumulated MT5 debate logs.
+19. Historical experiments use simulated trades only.
+20. Historical simulation must never send real broker orders.
+21. `Trades`, `Opinion_Trade`, and the `trade` log folder have distinct responsibilities.
+22. Trade results must be mechanically determined using historical market data and predefined simulation rules.
+23. Human intervention must not replace the automated trading decision process during the experiment.
+24. Changes to models, roles, prompts, and knowledge must be traceable.
+25. The experiment must evaluate both reasoning quality and trading performance, including comparisons between individual models.
 
 ---
 
@@ -603,18 +760,24 @@ The implementation should follow this general order:
 2. Define how opinion types are identified.
 3. Finalize the structured Critic JSON contract.
 4. Implement and verify LLM-SELQ retrieval rules.
-5. Complete the Buyer/Seller/Critic debate workflow.
-6. Ensure that each debate sequence records its model name.
-7. Implement final opinion and JSON persistence.
-8. Implement Markdown debate archive generation and file rotation.
-9. Implement the historical simulated trade engine.
-10. Implement trade-to-opinion relationship recording.
-11. Implement the `trade` log folder and lifecycle logging.
-12. Verify strict separation between historical simulation and live order execution.
-13. Run the six-month historical experiment.
-14. Evaluate reasoning quality and simulated trading performance.
-15. Compare models, prompts, roles, and configurations.
-16. Refine the system based on documented experiment results.
+5. Define the temporary Debate preparation and clearing procedure.
+6. Implement insertion of general knowledge into the Debate data.
+7. Complete the Buyer/Seller/Critic debate workflow.
+8. Ensure that every individual role execution records its actual model identity.
+9. Implement final Critic output coordination for textual opinion and JSON.
+10. Implement final opinion and JSON persistence.
+11. Ensure that the final result is recorded in the Debate data.
+12. Implement Markdown debate report generation, including per-sequence model identities.
+13. Implement delivery of the Markdown report to MT5 as part of the debate response.
+14. Implement MT5 accumulated debate log storage and 5 MB file rotation.
+15. Implement the historical simulated trade engine.
+16. Implement trade-to-opinion relationship recording.
+17. Implement the `trade` log folder and lifecycle logging.
+18. Verify strict separation between historical simulation and live order execution.
+19. Run the six-month historical experiment.
+20. Evaluate reasoning quality and simulated trading performance.
+21. Compare individual models, model combinations, prompts, roles, and configurations.
+22. Refine the system based on documented experiment results.
 
 ---
 
@@ -625,9 +788,13 @@ The ultimate objective is to build a repeatable LLM-based trading consultation a
 The system must be able to:
 
 - Analyze historical market conditions.
-- Conduct structured multi-role debates.
+- Prepare and conduct structured multi-role debates.
 - Learn from relevant previous analytical opinions.
+- Preserve the complete sequence of debate interactions.
+- Identify the actual model responsible for every individual role execution.
 - Produce a final textual opinion and structured trading JSON.
+- Generate readable Markdown reports containing the complete meaningful debate history and per-sequence model identities.
+- Deliver those reports to MT5 and maintain an accumulated debate log archive.
 - Convert proposed decisions into simulated historical trades.
 - Preserve the relationship between opinions and trades.
 - Record detailed trade lifecycle logs.
@@ -635,5 +802,7 @@ The system must be able to:
 - Compare different models and configurations over a consistent historical experiment.
 
 The six-month experiment should provide evidence about whether the LLM-based consultation process can generate consistently useful trading decisions.
+
+It should also provide evidence about which individual models reason more effectively, including when they perform the same role or different stages of a debate.
 
 The final assessment must be based on recorded reasoning and mechanically evaluated simulated trading results, not subjective impressions alone.
