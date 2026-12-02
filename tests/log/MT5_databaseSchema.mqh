@@ -25,6 +25,9 @@ public:
    static const string SMALL_BOXES_COLUMNS;
    static const string SMALL_BOXES_UNIQUE;
 
+   static const string SYSTEM_INSTRUCTIONS_COLUMNS;
+   static const string SYSTEM_INSTRUCTIONS_UNIQUE;
+
 
    //===============================================================
    // DOCUMENTED: LLM-Trading-Consultation-Workflow.md
@@ -192,6 +195,24 @@ const string CMT5DatabaseSchema::HUMAN_INTERVENTION_COLUMNS =
    "{\"name\":\"role\",\"type\":\"TEXT\"},"
    "{\"name\":\"trigger\",\"type\":\"TEXT\"},"
    "{\"name\":\"enabled\",\"type\":\"INTEGER\",\"not_null\":true}"
+   "]";
+
+//+------------------------------------------------------------------+
+//| System Instructions                                              |
+//+------------------------------------------------------------------+
+const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_COLUMNS =
+   "["
+   "{\"name\":\"name\",\"type\":\"TEXT\",\"not_null\":true},"
+   "{\"name\":\"instruction\",\"type\":\"TEXT\",\"not_null\":true},"
+   "{\"name\":\"enabled\",\"type\":\"INTEGER\",\"not_null\":true}"
+   "]";
+
+const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_UNIQUE =
+   "["
+   "{"
+   "\"name\":\"SystemInstructions_Name_uq\","
+   "\"columns\":[\"name\"]"
+   "}"
    "]";
 
 
