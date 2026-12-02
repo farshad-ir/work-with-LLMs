@@ -100,6 +100,7 @@ def _append_debate(
     event_type,
     content,
     tool_call_id=None,
+    model=None,
 ):
     if not isinstance(content, str):
         content = _json(content)
@@ -126,9 +127,10 @@ def _append_debate(
                 event_type,
                 tool_call_id,
                 content,
+                model,
                 created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 sequence,
@@ -136,6 +138,7 @@ def _append_debate(
                 event_type,
                 tool_call_id,
                 content,
+                model,
                 _now(),
             ),
         )
@@ -163,6 +166,7 @@ def _load_debate():
                 event_type,
                 tool_call_id,
                 content,
+                model,
                 created_at
             FROM Debate
             ORDER BY sequence ASC
@@ -680,7 +684,7 @@ def _call_model(messages, tools):
                 success=True,
             )
 
-            return message
+            return message, model_id
 
         except Exception as exc:
             _record_model_result(
@@ -781,10 +785,12 @@ def _process_control(
             tool_call_id=tool_call_id,
         )
 
-        direction = (
-            f"CRITIC selected {next_role} as the next role.\n"
-            f"Reason: {reason}\n"
-            f"Instructions: {instruction}"
+        direction = _load_system_instruction(
+            "MADS_CONTROL_DIRECTION"
+        ).format(
+            NEXT_ROLE=next_role,
+            REASON=reason,
+            INSTRUCTION=instruction,
         )
 
         _append_debate(
@@ -940,7 +946,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
     tool_call_count = 0
 
     while True:
-        assistant_message = _call_model(
+        assistant_message, model_id = _call_model(
             messages=messages,
             tools=tools,
         )
@@ -1166,15 +1172,35 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         content=_load_system_instruction("MADS_START_EVENT"),
     )
 
+    conn = _connect()
+
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS candle_count FROM h1Candles"
+        ).fetchone()
+
+        h1_candle_count = int(row["candle_count"])
+
+    finally:
+        conn.close()
+
+    _append_debate(
+        role="SYSTEM",
+        event_type="MESSAGE",
+        content=_load_system_instruction(
+            "MADS_H1_CANDLE_COUNT_ANNOUNCEMENT"
+        ).format(
+            H1_CANDLE_COUNT=h1_candle_count
+        ),
+    )
+
+    
     debate_context = {
         "reference_h1_id": None,
     }
 
     current_role = "CRITIC"
-    instruction = (
-        "You are activated first. Review the shared knowledge "
-        "and begin the debate by choosing the next role."
-    )
+    instruction = _load_system_instruction("MADS_INITIAL_CRITIC")
 
     for turn in range(1, max_turns + 1):
         next_role = _run_role_turn(
@@ -1194,14 +1220,13 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         current_role = next_role
         instruction = None
 
-    _append_debate(
-        role="SYSTEM",
-        event_type="MESSAGE",
-        content=(
-            f"MADS stopped after reaching "
-            f"the maximum of {max_turns} turns."
-        ),
-    )
+        _append_debate(
+            role="SYSTEM",
+            event_type="MESSAGE",
+            content=_load_system_instruction(
+                "MADS_MAX_TURNS_EVENT"
+            ).format(MAX_TURNS=max_turns),
+        )
 
     raise RuntimeError(
         f"MADS reached the maximum turn limit: {max_turns}."
