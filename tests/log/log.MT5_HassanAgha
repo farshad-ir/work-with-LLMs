@@ -1870,13 +1870,21 @@ bool GoSend(
          data += schema.H1_CANDLES_COLUMNS;
       else
          data += schema.H6_CANDLES_COLUMNS;
-
+      
+      data += ",\"unique\":";
+      if(arrayName == "h1Candles")
+         data += schema.H1_CANDLES_UNIQUE;
+      else
+         data += schema.H6_CANDLES_UNIQUE;
+      
       data += "},";
+
    }
 
-   // INSR
+   
+   // INSR-IGNORE: Skip duplicate candles and continue.
    data += "{";
-   data += "\"command\":\"INSR\",";
+   data += "\"command\":\"INSR-IGNORE\",";
    data += "\"table\":\"" + arrayName + "\",";
    data += "\"records\":[" + records + "]";
    data += "}";
