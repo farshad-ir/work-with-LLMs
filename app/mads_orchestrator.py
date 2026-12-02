@@ -429,31 +429,90 @@ def _build_transcript():
 # Tool definitions
 # ============================================================
 
-LLM_SELQ_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "LLM-SELQ",
-        "description": (
-            "Read recent H1 candles and the related H6 candles "
-            "and successfully mapped SmallBoxes from SQLite. "
-            "The limit is the number of recent H1 candles."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "limit": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": (
-                        "Number of recent H1 candles to retrieve."
-                    ),
-                }
+
+def _build_tool_definitions(role):
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "LLM-SELQ",
+                "description": _load_system_instruction(
+                    "MADS_SELQ_DESCRIPTION"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": _load_system_instruction(
+                                "MADS_SELQ_LIMIT_DESCRIPTION"
+                            ),
+                        }
+                    },
+                    "required": ["limit"],
+                    "additionalProperties": False,
+                },
             },
-            "required": ["limit"],
-            "additionalProperties": False,
-        },
-    },
-}
+        }
+    ]
+
+    if role == "CRITIC":
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "MADS-CONTROL",
+                    "description": _load_system_instruction(
+                        "MADS_CONTROL_DESCRIPTION"
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string",
+                                "enum": ["SPEAK", "FINISH"],
+                            },
+                            "next_role": {
+                                "type": "string",
+                                "enum": [
+                                    "BUYER",
+                                    "SELLER",
+                                    "CRITIC",
+                                    "NONE",
+                                ],
+                            },
+                            "instruction": {
+                                "type": "string",
+                                "description": _load_system_instruction(
+                                    "MADS_CONTROL_INSTRUCTION_DESCRIPTION"
+                                ),
+                            },
+                            "reason": {
+                                "type": "string",
+                            },
+                            "final_result": {
+                                "type": "string",
+                                "description": _load_system_instruction(
+                                    "MADS_CONTROL_FINAL_DESCRIPTION"
+                                ),
+                            },
+                        },
+                        "required": [
+                            "action",
+                            "next_role",
+                            "instruction",
+                            "reason",
+                            "final_result",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            }
+        )
+
+    return tools
+
 
 
 MADS_CONTROL_TOOL = {
@@ -931,10 +990,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
         },
     ]
 
-    tools = [LLM_SELQ_TOOL]
-
-    if role == "CRITIC":
-        tools.append(MADS_CONTROL_TOOL)
+    tools = _build_tool_definitions(role)
 
     tool_call_count = 0
 
