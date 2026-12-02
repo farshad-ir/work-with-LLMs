@@ -16,7 +16,11 @@ public:
    //===============================================================
 
    static const string H1_CANDLES_COLUMNS;
+   static const string H1_CANDLES_UNIQUE;
+
    static const string H6_CANDLES_COLUMNS;
+   static const string H6_CANDLES_UNIQUE;
+
 
    static const string SMALL_BOXES_COLUMNS;
    static const string SMALL_BOXES_UNIQUE;
