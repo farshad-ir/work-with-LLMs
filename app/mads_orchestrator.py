@@ -267,6 +267,7 @@ def _build_debate_report():
 
     return "\n".join(lines).strip()
 
+
 def _load_role_instructions(role):
     conn = _connect()
 
@@ -282,6 +283,10 @@ def _load_role_instructions(role):
             (role.upper(),),
         ).fetchall()
 
+        trigger_header = _load_system_instruction(
+            "MADS_HUMAN_TRIGGER_HEADER"
+        )
+
         instructions = []
 
         for row in rows:
@@ -294,7 +299,7 @@ def _load_role_instructions(role):
             item = prompt
 
             if trigger:
-                item += "\n\nAdditional guidance:\n" + trigger
+                item += "\n\n" + trigger_header + "\n" + trigger
 
             instructions.append(item)
 
@@ -302,6 +307,55 @@ def _load_role_instructions(role):
 
     finally:
         conn.close()
+
+# ============================================================
+# Role prompts
+# ============================================================
+def _build_system_prompt(role, instruction=None):
+    role = role.upper()
+
+    instructions = _load_role_instructions(role)
+
+    if not instructions:
+        raise RuntimeError(
+            f"No enabled Human_Intervention prompt found "
+            f"for role {role}."
+        )
+
+    sections = [
+        _load_system_instruction(
+            "MADS_ROLE_HEADER"
+        ).format(ROLE=role),
+
+        _load_system_instruction(
+            "MADS_COMMON"
+        ),
+
+        "\n\n---\n\n".join(instructions),
+    ]
+
+    if instruction:
+        sections.append(
+            _load_system_instruction(
+                "MADS_CONTROLLER_INSTRUCTION"
+            ).format(INSTRUCTION=instruction)
+        )
+
+    if role == "CRITIC":
+        sections.append(
+            _load_system_instruction(
+                "MADS_CRITIC_CONTROL"
+            )
+        )
+    else:
+        sections.append(
+            _load_system_instruction(
+                "MADS_PARTICIPANT_DATA"
+            )
+        )
+
+    return "\n\n".join(sections)
+
 
 
 
@@ -366,67 +420,9 @@ def _build_transcript():
     return "\n\n".join(lines)
 
 
-# ============================================================
-# Role prompts
-# ============================================================
 
-def _build_system_prompt(role, instruction=None):
-    role = role.upper()
 
-    instructions = _load_role_instructions(role)
 
-    if not instructions:
-        raise RuntimeError(
-            f"No enabled Human_Intervention prompt found "
-            f"for role {role}."
-        )
-
-    prompt = (
-        f"You are acting as {role} in the "
-        "MT5 Adversarial Deliberation System (MADS).\n\n"
-        "Use the shared knowledge and the complete debate "
-        "history provided to you.\n"
-        "You may also use your general knowledge and reasoning. "
-        "Distinguish market data from assumptions and general "
-        "knowledge.\n\n"
-        "Your role-specific instructions are:\n\n"
-        + "\n\n---\n\n".join(instructions)
-    )
-
-    if instruction:
-        prompt += (
-            "\n\nInstruction from the debate controller:\n"
-            f"{instruction}"
-        )
-
-    if role == "CRITIC":
-        prompt += (
-            "\n\nCONTROL REQUIREMENT:\n"
-            "After evaluating the debate, you MUST call "
-            "MADS-CONTROL to choose the next role or finish "
-            "the debate.\n"
-            "Do not choose the next role only in ordinary text.\n"
-            "Use the instruction field to tell the next role "
-            "what to do. You may specify how many H1 candles "
-            "the role should request through LLM-SELQ.\n"
-            "Use FINISH when the debate has reached a sufficient "
-            "conclusion."
-        )
-
-    else:
-        prompt += (
-            "\n\nDATA REQUIREMENT:\n"
-            "You may request market data using LLM-SELQ.\n"
-            "Choose the number of recent H1 candles needed "
-            "for your analysis.\n"
-            "After receiving the tool result, continue your "
-            "analysis using both the returned data and your "
-            "general knowledge.\n"
-            "When your analysis is complete, provide your "
-            "conclusion in ordinary text."
-        )
-
-    return prompt
 
 
 # ============================================================
