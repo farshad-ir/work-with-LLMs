@@ -1,9 +1,8 @@
-
 import os
 import tempfile
 from pathlib import Path
 from threading import Lock
-
+from app.config import get_env_value
 
 _SHORT_LOG_LOCK = Lock()
 
@@ -15,8 +14,8 @@ def log_model_usage(
     value: int | str,
 ) -> None:
 
-    enabled = os.getenv(
-        "GATEWAY_SHORT_LOG_ENABLED", ""
+    enabled = get_env_value(
+        "GATEWAY_SHORT_LOG_ENABLED"
     ).strip().lower()
 
     if enabled not in ("1", "true", "yes", "on"):
