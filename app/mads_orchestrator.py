@@ -515,62 +515,6 @@ def _build_tool_definitions(role):
 
 
 
-MADS_CONTROL_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "MADS-CONTROL",
-        "description": (
-            "CRITIC only: choose the next role or finish "
-            "the MADS debate. When choosing a role, provide "
-            "clear instructions for that role."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["SPEAK", "FINISH"],
-                },
-                "next_role": {
-                    "type": "string",
-                    "enum": [
-                        "BUYER",
-                        "SELLER",
-                        "CRITIC",
-                        "NONE",
-                    ],
-                },
-                "instruction": {
-                    "type": "string",
-                    "description": (
-                        "Instructions for the next role. "
-                        "May specify the number of H1 candles "
-                        "it should request using LLM-SELQ."
-                    ),
-                },
-                "reason": {
-                    "type": "string",
-                },
-                "final_result": {
-                    "type": "string",
-                    "description": (
-                        "Final conclusion when action is FINISH."
-                    ),
-                },
-            },
-            "required": [
-                "action",
-                "next_role",
-                "instruction",
-                "reason",
-                "final_result",
-            ],
-            "additionalProperties": False,
-        },
-    },
-}
-
-
 # ============================================================
 # Model rotation and provider call
 # ============================================================
