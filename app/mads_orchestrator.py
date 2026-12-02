@@ -925,13 +925,14 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             "role": "system",
             "content": system_prompt,
         },
-        {
-            "role": "user",
-            "content": (
-                "Current MADS debate history:\n\n"
-                + transcript
-            ),
-        },
+            {
+                "role": "user",
+                "content": (
+                    _load_system_instruction("MADS_HISTORY_HEADER")
+                    + "\n\n"
+                    + transcript
+                ),
+            },
     ]
 
     tools = _build_tool_definitions(role)
