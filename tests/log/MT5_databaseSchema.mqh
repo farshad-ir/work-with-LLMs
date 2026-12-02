@@ -66,6 +66,13 @@ const string CMT5DatabaseSchema::H1_CANDLES_COLUMNS =
    "{\"name\":\"MABIF\",\"type\":\"TEXT\"}"
    "]";
 
+const string CMT5DatabaseSchema::H1_CANDLES_UNIQUE =
+   "["
+   "{"
+   "\"name\":\"H1_Candles_Symbol_Time_uq\","
+   "\"columns\":[\"symbol\",\"time\"]"
+   "}"
+   "]";
 
 //+------------------------------------------------------------------+
 //| H6 Candles                                                       |
@@ -85,7 +92,13 @@ const string CMT5DatabaseSchema::H6_CANDLES_COLUMNS =
    "{\"name\":\"MABIF\",\"type\":\"TEXT\"}"
    "]";
 
-
+const string CMT5DatabaseSchema::H6_CANDLES_UNIQUE =
+   "["
+   "{"
+   "\"name\":\"H6_Candles_Symbol_Time_uq\","
+   "\"columns\":[\"symbol\",\"time\"]"
+   "}"
+   "]";
 //+------------------------------------------------------------------+
 //| SmallBoxes                                                       |
 //+------------------------------------------------------------------+
@@ -120,6 +133,8 @@ const string CMT5DatabaseSchema::OPINIONS_COLUMNS =
    "{\"name\":\"box_reference\",\"type\":\"TEXT\"},"
    "{\"name\":\"model\",\"type\":\"TEXT\"},"
    "{\"name\":\"opinion\",\"type\":\"TEXT\"},"
+   "{\"name\":\"opinion_type\",\"type\":\"TEXT\"},"
+   "{\"name\":\"opinion_json\",\"type\":\"TEXT\"},"
    "{\"name\":\"select\",\"type\":\"INTEGER\"}"
    "]";
 
@@ -160,6 +175,7 @@ const string CMT5DatabaseSchema::DEBATE_COLUMNS =
    "{\"name\":\"event_type\",\"type\":\"TEXT\",\"not_null\":true},"
    "{\"name\":\"tool_call_id\",\"type\":\"TEXT\"},"
    "{\"name\":\"content\",\"type\":\"TEXT\",\"not_null\":true},"
+   "{\"name\":\"model\",\"type\":\"TEXT\"},"
    "{\"name\":\"created_at\",\"type\":\"TEXT\"}"
    "]";
 
