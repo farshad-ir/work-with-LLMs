@@ -3,7 +3,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-
+from app.gateway_logging import log_model_usage
 
 import httpx
 
@@ -485,7 +485,6 @@ MADS_CONTROL_TOOL = {
 # ============================================================
 # Model rotation and provider call
 # ============================================================
-
 def _record_model_result(
     model_key,
     input_chars,
@@ -493,7 +492,7 @@ def _record_model_result(
     success=True,
     error_message=None,
 ):
-    return record_request_result(
+    result = record_request_result(
         model_key=model_key,
         input_chars=input_chars,
         output_chars=output_chars,
@@ -505,6 +504,31 @@ def _record_model_result(
         error_message=error_message,
         consumer_id=CONSUMER_ID,
     )
+
+    provider_name, separator, model_name = (
+        str(result["model_key"]).partition(":")
+    )
+
+    if not separator:
+        model_name = str(result["model_key"])
+        provider_name = ""
+
+    value = (
+        result["lifetime_chars"]
+        if success
+        else "MADS_ERR"
+    )
+
+    log_model_usage(
+        consumer=CONSUMER_ID,
+        model=model_name,
+        provider=provider_name,
+        value=value,
+    )
+
+    return result
+
+
 
 
 def _get_provider_config(provider_name):
