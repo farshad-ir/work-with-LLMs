@@ -1163,11 +1163,7 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
     _append_debate(
         role="SYSTEM",
         event_type="MESSAGE",
-        content=(
-            "MADS orchestration started. "
-            "CRITIC is activated first. "
-            "CRITIC must choose the next role using MADS-CONTROL."
-        ),
+        content=_load_system_instruction("MADS_START_EVENT"),
     )
 
     debate_context = {
