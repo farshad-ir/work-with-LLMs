@@ -28,6 +28,8 @@ public:
    static const string SYSTEM_INSTRUCTIONS_COLUMNS;
    static const string SYSTEM_INSTRUCTIONS_UNIQUE;
 
+   static const string SYSTEM_INSTRUCTIONS_INSERT;
+
 
    //===============================================================
    // DOCUMENTED: LLM-Trading-Consultation-Workflow.md
@@ -197,6 +199,20 @@ const string CMT5DatabaseSchema::HUMAN_INTERVENTION_COLUMNS =
    "{\"name\":\"enabled\",\"type\":\"INTEGER\",\"not_null\":true}"
    "]";
 
+
+
+
+//+------------------------------------------------------------------+
+//| Simulated Trades - DOCUMENTED MINIMUM                            |
+//+------------------------------------------------------------------+
+const string CMT5DatabaseSchema::SIMULATED_TRADES_COLUMNS =
+   "["
+   "{\"name\":\"ticket\",\"type\":\"INTEGER\"},"
+   "{\"name\":\"open_price\",\"type\":\"REAL\"}"
+   "]";
+
+
+
 //+------------------------------------------------------------------+
 //| System Instructions                                              |
 //+------------------------------------------------------------------+
@@ -216,16 +232,55 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_UNIQUE =
    "]";
 
 
-//+------------------------------------------------------------------+
-//| Simulated Trades - DOCUMENTED MINIMUM                            |
-//+------------------------------------------------------------------+
-const string CMT5DatabaseSchema::SIMULATED_TRADES_COLUMNS =
+
+const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
    "["
-   "{\"name\":\"ticket\",\"type\":\"INTEGER\"},"
-   "{\"name\":\"open_price\",\"type\":\"REAL\"}"
+
+   "{\"name\":\"MADS_ROLE_HEADER\",\"instruction\":\"You are acting as {ROLE} in the MT5 Adversarial Deliberation System (MADS).\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_COMMON\",\"instruction\":\"Use the shared knowledge and the complete debate history provided to you.\\nYou may also use your general knowledge and reasoning. Distinguish market data from assumptions and general knowledge.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_HUMAN_TRIGGER_HEADER\",\"instruction\":\"Additional guidance:\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CONTROLLER_INSTRUCTION\",\"instruction\":\"Instruction from the debate controller:\\n{INSTRUCTION}\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CRITIC_CONTROL\",\"instruction\":\"CONTROL REQUIREMENT:\\nAfter evaluating the debate, you MUST call MADS-CONTROL to choose the next role or finish the debate.\\nDo not choose the next role only in ordinary text.\\nUse the instruction field to tell the next role what to do. You may specify how many H1 candles the role should request through LLM-SELQ.\\nUse FINISH when the debate has reached a sufficient conclusion.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_PARTICIPANT_DATA\",\"instruction\":\"DATA REQUIREMENT:\\nYou may request market data using LLM-SELQ.\\nChoose the number of recent H1 candles needed for your analysis.\\nAfter receiving the tool result, continue your analysis using both the returned data and your general knowledge.\\nWhen your analysis is complete, provide your conclusion in ordinary text.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_HISTORY_HEADER\",\"instruction\":\"Current MADS debate history:\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_INITIAL_CRITIC\",\"instruction\":\"You are activated first. Review the shared knowledge and begin the debate by choosing the next role.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_SELQ_DESCRIPTION\",\"instruction\":\"Read recent H1 candles and the related H6 candles and successfully mapped SmallBoxes from SQLite. The limit is the number of recent H1 candles.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_SELQ_LIMIT_DESCRIPTION\",\"instruction\":\"Number of recent H1 candles to retrieve.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CONTROL_DESCRIPTION\",\"instruction\":\"CRITIC only: choose the next role or finish the MADS debate. When choosing a role, provide clear instructions for that role.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CONTROL_INSTRUCTION_DESCRIPTION\",\"instruction\":\"Instructions for the next role. May specify the number of H1 candles it should request using LLM-SELQ.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CONTROL_FINAL_DESCRIPTION\",\"instruction\":\"Final conclusion when action is FINISH.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_CONTROL_DIRECTION\",\"instruction\":\"CRITIC selected {NEXT_ROLE} as the next role.\\nReason: {REASON}\\nInstructions: {INSTRUCTION}\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_START_EVENT\",\"instruction\":\"MADS orchestration started. CRITIC is activated first. CRITIC must choose the next role using MADS-CONTROL.\",\"enabled\":1},"
+
+   "{\"name\":\"MADS_MAX_TURNS_EVENT\",\"instruction\":\"MADS stopped after reaching the maximum of {MAX_TURNS} turns.\",\"enabled\":1}"
+
+   "{\"name\":\"MADS_H1_CANDLE_LIMIT\",\"instruction\":\"Before requesting market data through LLM-SELQ, determine the current number of available records in the H1 candle table. You must not request more H1 candles than the number of available records. The LLM-SELQ limit parameter represents the number of recent H1 candles to retrieve.\",\"enabled\":1},"
+   
    "]";
 
 
-#endif // MT5_DATABASE_SCHEMA_MQH
+
+
+
+
+
+
 
 //+------------------------------------------------------------------+
+#endif // MT5_DATABASE_SCHEMA_MQH
+
+
