@@ -685,6 +685,7 @@ void OnTimer()
 
 
 
+
 bool InitializeLLMTables()
 {
    string data = "{";
@@ -692,24 +693,43 @@ bool InitializeLLMTables()
    data += "\"command\":\"CHART-INIT\",";
    data += "\"operations\":[";
 
+   // Opinions
    data += "{";
    data += "\"command\":\"MAKE\",";
    data += "\"table\":\"Opinions\",";
    data += "\"columns\":" + schema.OPINIONS_COLUMNS;
    data += "},";
 
+   // Trades
    data += "{";
    data += "\"command\":\"MAKE\",";
    data += "\"table\":\"Trades\",";
    data += "\"columns\":" + schema.TRADES_COLUMNS;
    data += "},";
 
+   // System Instructions
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"System_Instructions\",";
+   data += "\"columns\":" + schema.SYSTEM_INSTRUCTIONS_COLUMNS;
+   data += ",\"unique\":" + schema.SYSTEM_INSTRUCTIONS_UNIQUE;
+   data += "},";
+
+   // Insert initial System Instructions
+   data += "{";
+   data += "\"command\":\"INSR\",";
+   data += "\"table\":\"System_Instructions\",";
+   data += "\"records\":" + schema.SYSTEM_INSTRUCTIONS_INSERT;
+   data += "},";
+
+   // Opinion Trade
    data += "{";
    data += "\"command\":\"MAKE\",";
    data += "\"table\":\"Opinion_Trade\",";
    data += "\"columns\":" + schema.OPINION_TRADE_COLUMNS;
    data += "},";
 
+   // Simulated Trades
    data += "{";
    data += "\"command\":\"MAKE\",";
    data += "\"table\":\"Simulated_Trades\",";
@@ -718,17 +738,22 @@ bool InitializeLLMTables()
 
    data += "]}";
 
-   m_log.Infrastructure("Sending four table definitions to Python.");
+   m_log.Infrastructure(
+      "Sending five table definitions and System Instructions."
+   );
 
    bool success = Gateway.ExecuteRequest(data);
 
    if(success)
-      m_log.Infrastructure("Four tables created successfully.");
+      m_log.Infrastructure(
+         "Five tables created and System Instructions inserted successfully."
+      );
    else
-      m_log.Infrastructure("Table creation failed.");
+      m_log.Infrastructure("Table initialization failed.");
 
    return success;
 }
+
 
 bool InitializeLLMDebate()
 {
