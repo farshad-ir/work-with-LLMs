@@ -1,4 +1,3 @@
-from threading import Lock
 import tempfile
 import json
 import os
@@ -102,9 +101,6 @@ if RESPONSE_BUFFER_MODE == "buffered" and not RESPONSE_BUFFER_TOKEN:
 
 
 
-
-
-_SHORT_LOG_LOCK = Lock()
 
 
 
