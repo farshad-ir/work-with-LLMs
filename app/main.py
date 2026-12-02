@@ -1376,7 +1376,8 @@ async def codex_responses(request: Request):
                     ends_model_test=True,
                     error_type="provider_not_configured",
                     error_message=error_message,
-                consumer_id=consumer_id,)
+                    consumer_id=consumer_id,
+                )
 
 
                 _gateway_log(
@@ -1460,7 +1461,8 @@ async def codex_responses(request: Request):
                         error_type="provider_http_error",
                         error_message=error_message,
                         log_value=status_code,
-                    consumer_id=consumer_id,)
+                        consumer_id=consumer_id,
+                    )
 
                     _gateway_log(
                         f"[RETRY] attempt={attempt} "
@@ -1517,7 +1519,8 @@ async def codex_responses(request: Request):
                     input_chars=input_chars,
                     output_chars=output_chars,
                     success=True,
-                consumer_id=consumer_id,)
+                    consumer_id=consumer_id,
+                )
 
                 _gateway_log(
                     f"[RETRY] attempt={attempt} "
@@ -1556,7 +1559,8 @@ async def codex_responses(request: Request):
                     ends_model_test=True,
                     error_type=error_type,
                     error_message=error_message,
-                consumer_id=consumer_id,)
+                    consumer_id=consumer_id,
+                )
 
                 _gateway_log(
                     f"[RETRY] attempt={attempt} "
