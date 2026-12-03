@@ -101,14 +101,19 @@ def _append_debate(
     content,
     tool_call_id=None,
     model=None,
+    conn=None,
 ):
     if not isinstance(content, str):
         content = _json(content)
 
-    conn = _connect()
+    owns_connection = conn is None
+
+    if owns_connection:
+        conn = _connect()
 
     try:
-        conn.execute("BEGIN IMMEDIATE")
+        if owns_connection:
+            conn.execute("BEGIN IMMEDIATE")
 
         row = conn.execute(
             """
@@ -143,15 +148,19 @@ def _append_debate(
             ),
         )
 
-        conn.commit()
+        if owns_connection:
+            conn.commit()
+
         return sequence
 
     except Exception:
-        conn.rollback()
+        if owns_connection:
+            conn.rollback()
         raise
 
     finally:
-        conn.close()
+        if owns_connection:
+            conn.close()
 
 
 def _load_debate():
@@ -178,7 +187,7 @@ def _load_debate():
     finally:
         conn.close()
         
-def _insert_final_opinion(reference_h1_id, final_result):
+def _insert_final_opinion(conn, reference_h1_id, final_result):
     if reference_h1_id is None:
         raise ValueError(
             "Cannot save Opinion: reference_h1_id is missing."
