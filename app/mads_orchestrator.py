@@ -193,52 +193,37 @@ def _insert_final_opinion(conn, reference_h1_id, final_result):
             "Cannot save Opinion: reference_h1_id is missing."
         )
 
-    conn = _connect()
+    cursor = conn.execute(
+        """
+        INSERT INTO Opinions (
+            created_at,
+            symbol,
+            timeframe,
+            candle_reference,
+            opinion
+        )
+        SELECT
+            ?,
+            symbol,
+            'H1',
+            CAST(id AS TEXT),
+            ?
+        FROM h1Candles
+        WHERE id = ?
+        """,
+        (
+            _now(),
+            final_result,
+            reference_h1_id,
+        ),
+    )
 
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-
-        cursor = conn.execute(
-            """
-            INSERT INTO Opinions (
-                created_at,
-                symbol,
-                timeframe,
-                candle_reference,
-                opinion
-            )
-            SELECT
-                ?,
-                symbol,
-                'H1',
-                CAST(id AS TEXT),
-                ?
-            FROM h1Candles
-            WHERE id = ?
-            """,
-            (
-                _now(),
-                final_result,
-                reference_h1_id,
-            ),
+    if cursor.rowcount != 1:
+        raise ValueError(
+            f"H1 candle not found: {reference_h1_id}"
         )
 
-        if cursor.rowcount != 1:
-            raise ValueError(
-                f"H1 candle not found: {reference_h1_id}"
-            )
-
-        opinion_id = cursor.lastrowid
-        conn.commit()
-
-        return opinion_id
-
-    except Exception:
-        conn.rollback()
-        raise
-
-    finally:
-        conn.close()
+    return cursor.lastrowid
         
 def _build_debate_report():
     events = _load_debate()
