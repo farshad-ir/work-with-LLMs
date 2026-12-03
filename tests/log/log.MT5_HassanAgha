@@ -755,6 +755,7 @@ bool InitializeLLMTables()
 }
 
 
+
 bool InitializeLLMDebate()
 {
    // ==================================================
@@ -901,7 +902,126 @@ bool InitializeLLMDebate()
       return false;
 
    // ==================================================
-   // STEP 5: Acknowledge consumption
+   // STEP 5: Validate MADS report
+   // ==================================================
+
+   CJAVal madsResult = respo["payload"]["mads"];
+
+   if(madsResult["success"].ToBool() != true)
+   {
+      m_log.Simulation(
+         "MADS execution was not successful. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   string debateReport =
+      madsResult["debate_report"].ToStr();
+
+   if(debateReport == "")
+   {
+      m_log.Simulation(
+         "Debate report is empty. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   // ==================================================
+   // STEP 6: Save Markdown report
+   // ==================================================
+
+   string reportFile =
+      Gateway.GetDebatesDirectory() +
+      "/" +
+      PendingDebateRequestId +
+      ".md";
+
+   ResetLastError();
+
+   int reportHandle = FileOpen(
+      reportFile,
+      FILE_WRITE |
+      FILE_TXT |
+      FILE_COMMON |
+      FILE_ANSI,
+      0,
+      CP_UTF8
+   );
+
+   if(reportHandle == INVALID_HANDLE)
+   {
+      m_log.Simulation(
+         "Cannot create Debate Markdown file. File=" +
+         reportFile +
+         " | Error=" +
+         IntegerToString(GetLastError())
+      );
+
+      return false;
+   }
+
+   uint written = FileWriteString(
+      reportHandle,
+      debateReport
+   );
+
+   FileFlush(reportHandle);
+   FileClose(reportHandle);
+
+   if(written != StringLen(debateReport))
+   {
+      m_log.Simulation(
+         "Debate Markdown write failed. File=" +
+         reportFile
+      );
+
+      return false;
+   }
+
+   // Verify that the file exists and is not empty.
+   int verifyHandle = FileOpen(
+      reportFile,
+      FILE_READ |
+      FILE_BIN |
+      FILE_COMMON
+   );
+
+   if(verifyHandle == INVALID_HANDLE)
+   {
+      m_log.Simulation(
+         "Cannot verify Debate Markdown file. File=" +
+         reportFile
+      );
+
+      return false;
+   }
+
+   ulong reportSize = FileSize(verifyHandle);
+   FileClose(verifyHandle);
+
+   if(reportSize == 0)
+   {
+      m_log.Simulation(
+         "Debate Markdown file is empty. File=" +
+         reportFile
+      );
+
+      return false;
+   }
+
+   m_log.Simulation(
+      "DEBATE_REPORT_SAVED | File=" +
+      reportFile +
+      " | Bytes=" +
+      IntegerToString((long)reportSize)
+   );
+
+   // ==================================================
+   // STEP 7: Acknowledge only after successful save
    // ==================================================
 
    if(!Gateway.AcknowledgeConsumption(
@@ -917,11 +1037,11 @@ bool InitializeLLMDebate()
    }
 
    // ==================================================
-   // STEP 6: Release ownership
+   // STEP 8: Release ownership
    // ==================================================
 
    m_log.Simulation(
-      "Debate initialized successfully. ID=" +
+      "Debate initialized and report archived successfully. ID=" +
       PendingDebateRequestId
    );
 
@@ -929,6 +1049,7 @@ bool InitializeLLMDebate()
 
    return true;
 }
+
 
 
 
