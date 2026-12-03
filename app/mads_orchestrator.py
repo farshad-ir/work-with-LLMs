@@ -1173,7 +1173,37 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                     arguments.get("next_role", "")
                 ).upper()
 
+            else:
+                result = {
+                    "success": False,
+                    "error": f"Unknown tool: {tool_name}",
+                }
 
+                _append_debate(
+                    role=role,
+                    event_type="TOOL_REQUEST",
+                    content={
+                        "name": tool_name,
+                        "arguments": arguments,
+                    },
+                    tool_call_id=tool_call_id,
+                    model=model_id,
+                )
+
+                _append_debate(
+                    role=role,
+                    event_type="TOOL_RESULT",
+                    content=result,
+                    tool_call_id=tool_call_id,
+                    model=model_id,
+                )
+
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "content": _json(result),
+                })
+                
 # ============================================================
 # MADS Orchestrator
 # ============================================================
