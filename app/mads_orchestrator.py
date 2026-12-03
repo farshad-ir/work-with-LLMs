@@ -1155,23 +1155,44 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                 })
 
             elif tool_name == "MADS-CONTROL":
-                _process_control(
-                    role=role,
-                    tool_call_id=tool_call_id,
-                    arguments=arguments,
-                    reference_h1_id=(
-                        debate_context.get("reference_h1_id")
-                        if debate_context else None
-                    ),
-                    model=model_id,
-                )
+                try:
+                    next_role = _process_control(
+                        role=role,
+                        tool_call_id=tool_call_id,
+                        arguments=arguments,
+                        reference_h1_id=(
+                            debate_context.get("reference_h1_id")
+                            if debate_context else None
+                        ),
+                        model=model_id,
+                    )
 
-                if arguments.get("action", "").upper() == "FINISH":
+                except Exception as exc:
+                    error_result = {
+                        "success": False,
+                        "error": str(exc),
+                    }
+
+                    _append_debate(
+                        role=role,
+                        event_type="TOOL_RESULT",
+                        content=error_result,
+                        tool_call_id=tool_call_id,
+                        model=model_id,
+                    )
+
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call_id,
+                        "content": _json(error_result),
+                    })
+
+                    continue
+
+                if next_role is None:
                     return None
 
-                return str(
-                    arguments.get("next_role", "")
-                ).upper()
+                return next_role
 
             else:
                 result = {
