@@ -904,6 +904,7 @@ def _process_control(
             role="CRITIC",
             event_type="FINAL_RESULT",
             content=final_result,
+            model=model,
         )
 
         _mads_finish_trace(
@@ -1214,6 +1215,9 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
     current_role = "CRITIC"
     instruction = _load_system_instruction("MADS_INITIAL_CRITIC")
 
+
+
+
     for turn in range(1, max_turns + 1):
         next_role = _run_role_turn(
             role=current_role,
@@ -1232,21 +1236,17 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         current_role = next_role
         instruction = None
 
-
-        
-        _append_debate(
-            role="SYSTEM",
-            event_type="MESSAGE",
-            content=_load_system_instruction(
-                "MADS_MAX_TURNS_EVENT"
-            ).format(MAX_TURNS=max_turns),
-        )
-    
-        raise RuntimeError(
-            f"MADS reached the maximum turn limit: {max_turns}."
-        )
-
+    _append_debate(
+        role="SYSTEM",
+        event_type="MESSAGE",
+        content=_load_system_instruction(
+            "MADS_MAX_TURNS_EVENT"
+        ).format(MAX_TURNS=max_turns),
+    )
 
     raise RuntimeError(
         f"MADS reached the maximum turn limit: {max_turns}."
     )
+
+    
+
