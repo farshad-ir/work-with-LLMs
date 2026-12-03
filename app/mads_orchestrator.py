@@ -798,9 +798,9 @@ def _process_control(
 
         return next_role
 
+
     if action == "FINISH":
 
-        ##[MADS_FINISH_TRACE]
         _mads_finish_trace(
             "ENTER_FINISH",
             role=role,
@@ -808,7 +808,6 @@ def _process_control(
             model=model,
         )
 
-        
         if next_role != "NONE":
             raise ValueError(
                 "next_role must be NONE when action is FINISH."
@@ -819,94 +818,96 @@ def _process_control(
                 "CRITIC must provide final_result."
             )
 
-        ##[MADS_FINISH_TRACE]
         _mads_finish_trace(
             "VALIDATION_PASSED",
             next_role=next_role,
             has_final_result=bool(final_result),
         )
-        
-        _append_debate(
-            role="CRITIC",
-            event_type="TOOL_REQUEST",
-            content={
-                "name": "MADS-CONTROL",
-                "arguments": arguments,
-            },
-            tool_call_id=tool_call_id,
-            model=model,
-        )
-        
 
-        ##[MADS_FINISH_TRACE]
         _mads_finish_trace(
             "REFERENCE_CHECK",
             reference_h1_id=reference_h1_id,
         )
 
         if reference_h1_id is None:
-            _mads_finish_trace(
-                "REFERENCE_MISSING",
-            )
+            _mads_finish_trace("REFERENCE_MISSING")
 
             raise ValueError(
                 "Cannot finish debate without an H1 reference."
             )
 
-
         _mads_finish_trace(
-            "BEFORE_OPINION_INSERT",
+            "BEFORE_FINAL_TRANSACTION",
             reference_h1_id=reference_h1_id,
         )
 
+        conn = _connect()
+
         try:
+            conn.execute("BEGIN IMMEDIATE")
+
+            _append_debate(
+                role="CRITIC",
+                event_type="TOOL_REQUEST",
+                content={
+                    "name": "MADS-CONTROL",
+                    "arguments": arguments,
+                },
+                tool_call_id=tool_call_id,
+                model=model,
+                conn=conn,
+            )
+
             opinion_id = _insert_final_opinion(
+                conn,
                 reference_h1_id,
                 final_result,
             )
 
+            _append_debate(
+                role="CRITIC",
+                event_type="TOOL_RESULT",
+                content={
+                    "accepted": True,
+                    "action": "FINISH",
+                    "reason": reason,
+                },
+                tool_call_id=tool_call_id,
+                model=model,
+                conn=conn,
+            )
+
+            _append_debate(
+                role="CRITIC",
+                event_type="FINAL_RESULT",
+                content=final_result,
+                model=model,
+                conn=conn,
+            )
+
+            conn.commit()
+
             _mads_finish_trace(
-                "OPINION_INSERT_SUCCESS",
-                reference_h1_id=reference_h1_id,
+                "FINAL_TRANSACTION_COMMITTED",
                 opinion_id=opinion_id,
             )
 
         except Exception as exc:
+            conn.rollback()
+
             _mads_finish_trace(
-                "OPINION_INSERT_ERROR",
-                reference_h1_id=reference_h1_id,
+                "FINAL_TRANSACTION_ROLLED_BACK",
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
 
             raise
 
-        
-        _append_debate(
-            role="CRITIC",
-            event_type="TOOL_RESULT",
-            content={
-                "accepted": True,
-                "action": "FINISH",
-                "reason": reason,
-            },
-            tool_call_id=tool_call_id,
-            model=model,
-        )
+        finally:
+            conn.close()
 
-        _append_debate(
-            role="CRITIC",
-            event_type="FINAL_RESULT",
-            content=final_result,
-            model=model,
-        )
-
-        _mads_finish_trace(
-            "FINISH_COMPLETED",
-            opinion_id=opinion_id,
-        )
-        
         return None
+
 
     raise ValueError(
         f"Unsupported MADS-CONTROL action: {action}"
