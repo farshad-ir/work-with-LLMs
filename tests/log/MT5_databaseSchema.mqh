@@ -250,7 +250,7 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_HISTORY_HEADER\",\"instruction\":\"Current MADS debate history:\",\"enabled\":1},"
 
-   "{\"name\":\"MADS_INITIAL_CRITIC\",\"instruction\":\"You are activated first. Review the shared knowledge and begin the debate by choosing the next role.\",\"enabled\":1},"
+   "{\"name\":\"MADS_INITIAL_CRITIC\",\"instruction\":\"You are activated first. Review the shared knowledge and begin the debate by choosing the next role. You MUST give both BUYER and SELLER at least one opportunity to speak before finishing the debate. Do not use FINISH until both BUYER and SELLER have each completed at least one speaking turn. After both have spoken, continue the debate as needed and decide when to finish.\",\"enabled\":1},"
 
    "{\"name\":\"MADS_SELQ_DESCRIPTION\",\"instruction\":\"Read recent H1 candles and the related H6 candles and successfully mapped SmallBoxes from SQLite. The limit is the number of recent H1 candles.\",\"enabled\":1},"
 
