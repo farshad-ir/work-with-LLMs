@@ -968,17 +968,26 @@ bool InitializeLLMDebate()
       reportHandle,
       debateReport
    );
-
+   
    FileFlush(reportHandle);
+   
+   ulong reportSize = FileSize(reportHandle);
+   
    FileClose(reportHandle);
-
-   if(written != StringLen(debateReport))
+   
+   if(written == 0 || reportSize == 0)
    {
       m_log.Simulation(
          "Debate Markdown write failed. File=" +
-         reportFile
+         reportFile +
+         " | WrittenBytes=" +
+         IntegerToString((long)written) +
+         " | FileBytes=" +
+         IntegerToString((long)reportSize) +
+         " | Error=" +
+         IntegerToString(GetLastError())
       );
-
+   
       return false;
    }
 
@@ -1846,7 +1855,7 @@ int OnInit()
       return INIT_FAILED;
    }
 
-   if(!EventSetTimer(30))
+   if(!EventSetTimer(5))
    {
       Print("[TIMER] Initialization failed.");
       return INIT_FAILED;
