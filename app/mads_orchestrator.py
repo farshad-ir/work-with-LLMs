@@ -225,13 +225,51 @@ def _insert_final_opinion(conn, reference_h1_id, final_result):
 
     return cursor.lastrowid
         
-def _build_debate_report():
+
+def _build_debate_report(reference_h1_id):
     events = _load_debate()
 
-    lines = [
-        "# MADS Debate Report",
+    # --------------------------------------------------------
+    # 1. Complete raw debate - preserve every recorded event
+    # --------------------------------------------------------
+
+    raw_lines = [
+        f"# Debate table for H1 candle ID: {reference_h1_id}",
         "",
-        "## Debate",
+        "## FULL DEBATE (RAW - COMPLETE)",
+        "",
+    ]
+
+    for event in events:
+        metadata = [
+            f"[{event['sequence']}]",
+            str(event["role"]),
+            str(event["event_type"]),
+        ]
+
+        if event["model"]:
+            metadata.append(f"model={event['model']}")
+
+        if event["tool_call_id"]:
+            metadata.append(
+                f"tool_call_id={event['tool_call_id']}"
+            )
+
+        if event["created_at"]:
+            metadata.append(f"created_at={event['created_at']}")
+
+        raw_lines.extend([
+            " | ".join(metadata),
+            str(event["content"]),
+            "",
+        ])
+
+    # --------------------------------------------------------
+    # 2. Existing formatted debate
+    # --------------------------------------------------------
+
+    formatted_lines = [
+        "## NOW THE FORMATTED DEBATE",
         "",
     ]
 
@@ -246,7 +284,7 @@ def _build_debate_report():
             continue
 
         if event_type == "MESSAGE":
-            lines.extend([
+            formatted_lines.extend([
                 f"### {role}",
                 "",
                 str(content),
@@ -256,14 +294,15 @@ def _build_debate_report():
         elif event_type == "FINAL_RESULT":
             final_result = str(content)
 
-    lines.extend([
+    formatted_lines.extend([
         "## FINAL RESULT",
         "",
         final_result or "No final result was recorded.",
         "",
     ])
 
-    return "\n".join(lines).strip()
+    return "\n".join(raw_lines + formatted_lines).strip()
+
 
 
 def _load_role_instructions(role):
@@ -1295,7 +1334,9 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
                 "success": True,
                 "turns": turn,
                 "status": "FINISHED",
-                "debate_report": _build_debate_report(),
+                "debate_report": _build_debate_report(
+                    debate_context.get("reference_h1_id")
+                ),
             }
 
         current_role = next_role
