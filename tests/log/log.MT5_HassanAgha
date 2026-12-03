@@ -931,103 +931,24 @@ bool InitializeLLMDebate()
    }
 
    // ==================================================
-   // STEP 6: Save Markdown report
+   // STEP 6: Append Markdown report using rotating logger
    // ==================================================
 
-   string reportFile =
-      Gateway.GetDebatesDirectory() +
-      "/" +
-      PendingDebateRequestId +
-      ".md";
-
-   ResetLastError();
-
-   int reportHandle = FileOpen(
-      reportFile,
-      FILE_WRITE |
-      FILE_TXT |
-      FILE_COMMON |
-      FILE_ANSI,
-      0,
-      CP_UTF8
-   );
-
-   if(reportHandle == INVALID_HANDLE)
+   if(!m_log.Debate(debateReport))
    {
       m_log.Simulation(
-         "Cannot create Debate Markdown file. File=" +
-         reportFile +
-         " | Error=" +
-         IntegerToString(GetLastError())
-      );
-
-      return false;
-   }
-
-   uint written = FileWriteString(
-      reportHandle,
-      debateReport
-   );
-   
-   FileFlush(reportHandle);
-   
-   ulong reportSize = FileSize(reportHandle);
-   
-   FileClose(reportHandle);
-   
-   if(written == 0 || reportSize == 0)
-   {
-      m_log.Simulation(
-         "Debate Markdown write failed. File=" +
-         reportFile +
-         " | WrittenBytes=" +
-         IntegerToString((long)written) +
-         " | FileBytes=" +
-         IntegerToString((long)reportSize) +
-         " | Error=" +
-         IntegerToString(GetLastError())
-      );
-   
-      return false;
-   }
-
-   // Verify that the file exists and is not empty.
-   int verifyHandle = FileOpen(
-      reportFile,
-      FILE_READ |
-      FILE_BIN |
-      FILE_COMMON
-   );
-
-   if(verifyHandle == INVALID_HANDLE)
-   {
-      m_log.Simulation(
-         "Cannot verify Debate Markdown file. File=" +
-         reportFile
-      );
-
-      return false;
-   }
-
-   ulong reportSize_1 = FileSize(verifyHandle);
-   FileClose(verifyHandle);
-
-   if(reportSize_1 == 0)
-   {
-      m_log.Simulation(
-         "Debate Markdown file is empty. File=" +
-         reportFile
+         "Debate Markdown archive failed. ID=" +
+         PendingDebateRequestId
       );
 
       return false;
    }
 
    m_log.Simulation(
-      "DEBATE_REPORT_SAVED | File=" +
-      reportFile +
-      " | Bytes=" +
-      IntegerToString((long)reportSize_1)
+      "DEBATE_REPORT_ARCHIVED | ID=" +
+      PendingDebateRequestId
    );
+
 
    // ==================================================
    // STEP 7: Acknowledge only after successful save
