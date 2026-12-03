@@ -1063,6 +1063,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                             "arguments": arguments,
                         },
                         tool_call_id=tool_call_id,
+                        model=model_id,
                     )
 
                     _append_debate(
@@ -1070,6 +1071,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                         event_type="TOOL_RESULT",
                         content=result,
                         tool_call_id=tool_call_id,
+                        model=model_id,
                     )
 
                 else:
@@ -1081,6 +1083,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                             "arguments": arguments,
                         },
                         tool_call_id=tool_call_id,
+                        model=model_id,
                     )
 
                     try:
@@ -1102,6 +1105,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                             event_type="TOOL_RESULT",
                             content=summary,
                             tool_call_id=tool_call_id,
+                            model=model_id,
                         )
 
                     except Exception as exc:
@@ -1115,6 +1119,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                             event_type="TOOL_RESULT",
                             content=result,
                             tool_call_id=tool_call_id,
+                            model=model_id,
                         )
 
                 # Full data goes only to the requesting role.
