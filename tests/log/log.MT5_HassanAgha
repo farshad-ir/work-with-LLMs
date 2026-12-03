@@ -1009,10 +1009,10 @@ bool InitializeLLMDebate()
       return false;
    }
 
-   ulong reportSize = FileSize(verifyHandle);
+   ulong reportSize_1 = FileSize(verifyHandle);
    FileClose(verifyHandle);
 
-   if(reportSize == 0)
+   if(reportSize_1 == 0)
    {
       m_log.Simulation(
          "Debate Markdown file is empty. File=" +
@@ -1026,7 +1026,7 @@ bool InitializeLLMDebate()
       "DEBATE_REPORT_SAVED | File=" +
       reportFile +
       " | Bytes=" +
-      IntegerToString((long)reportSize)
+      IntegerToString((long)reportSize_1)
    );
 
    // ==================================================
