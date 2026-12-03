@@ -770,6 +770,7 @@ def _process_control(
             event_type="TOOL_REQUEST",
             content=request_content,
             tool_call_id=tool_call_id,
+            model=model,
         )
 
         control_result = {
@@ -784,6 +785,7 @@ def _process_control(
             event_type="TOOL_RESULT",
             content=control_result,
             tool_call_id=tool_call_id,
+            model=model,
         )
 
         direction = _load_system_instruction(
@@ -809,6 +811,7 @@ def _process_control(
             "ENTER_FINISH",
             role=role,
             tool_call_id=tool_call_id,
+            model=model,
         )
 
         
@@ -837,6 +840,7 @@ def _process_control(
                 "arguments": arguments,
             },
             tool_call_id=tool_call_id,
+            model=model,
         )
         
 
@@ -893,6 +897,7 @@ def _process_control(
                 "reason": reason,
             },
             tool_call_id=tool_call_id,
+            model=model,
         )
 
         _append_debate(
