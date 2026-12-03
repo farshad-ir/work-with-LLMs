@@ -723,6 +723,7 @@ def _process_control(
     tool_call_id,
     arguments,
     reference_h1_id=None,
+    model=None,
 ):
     if role != "CRITIC":
         raise ValueError(
@@ -968,12 +969,12 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                     "without other tool calls in the same response."
                 )
                 
-
         if content:
             _append_debate(
                 role=role,
                 event_type="MESSAGE",
                 content=str(content),
+                model=model_id,
             )
 
         if not tool_calls:
@@ -1132,6 +1133,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                         debate_context.get("reference_h1_id")
                         if debate_context else None
                     ),
+                    model=model_id,
                 )
 
                 if arguments.get("action", "").upper() == "FINISH":
@@ -1220,6 +1222,8 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         current_role = next_role
         instruction = None
 
+
+        
         _append_debate(
             role="SYSTEM",
             event_type="MESSAGE",
@@ -1227,6 +1231,11 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
                 "MADS_MAX_TURNS_EVENT"
             ).format(MAX_TURNS=max_turns),
         )
+    
+        raise RuntimeError(
+            f"MADS reached the maximum turn limit: {max_turns}."
+        )
+
 
     raise RuntimeError(
         f"MADS reached the maximum turn limit: {max_turns}."
