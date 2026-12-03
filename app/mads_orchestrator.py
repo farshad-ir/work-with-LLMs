@@ -1037,6 +1037,25 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                     "error": str(exc),
                 }
 
+                _append_debate(
+                    role=role,
+                    event_type="TOOL_REQUEST",
+                    content={
+                        "name": tool_name,
+                        "raw_arguments": raw_arguments,
+                    },
+                    tool_call_id=tool_call_id,
+                    model=model_id,
+                )
+
+                _append_debate(
+                    role=role,
+                    event_type="TOOL_RESULT",
+                    content=error_result,
+                    tool_call_id=tool_call_id,
+                    model=model_id,
+                )
+
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call_id,
