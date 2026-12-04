@@ -193,6 +193,91 @@ private:
       return AppendFile(path, content);
    }
 
+   // ---------------------------------------------------------
+   // Write each debate into a separate new file
+   // No append and no size limit
+   // ---------------------------------------------------------
+   bool WriteNewDebateFile(const string content)
+   {
+      if(!m_initialized)
+      {
+         Print("[LOGGER] Logger is not initialized.");
+         return false;
+      }
+
+      string datePart = TimeToString(
+         TimeLocal(),
+         TIME_DATE
+      );
+
+      string timePart = TimeToString(
+         TimeLocal(),
+         TIME_SECONDS
+      );
+
+      StringReplace(datePart, ".", "-");
+      StringReplace(timePart, ":", "-");
+
+      string timestamp = datePart + "_" + timePart;
+
+      string path = "";
+
+      for(int sequence = 1; sequence < 1000000; sequence++)
+      {
+         path = m_debatesDir +
+                "/Debate_" +
+                timestamp +
+                "_" +
+                StringFormat("%03d", sequence) +
+                ".md";
+
+         if(!FileIsExist(path, FILE_COMMON))
+            break;
+
+         path = "";
+      }
+
+      if(path == "")
+      {
+         Print("[LOGGER] Cannot create a unique debate filename.");
+         return false;
+      }
+
+      ResetLastError();
+
+      int h = FileOpen(
+         path,
+         FILE_WRITE |
+         FILE_TXT |
+         FILE_COMMON |
+         FILE_UNICODE
+      );
+
+      if(h == INVALID_HANDLE)
+      {
+         Print(
+            "[LOGGER] Cannot create debate file: ",
+            path,
+            " | Error=",
+            GetLastError()
+         );
+
+         return false;
+      }
+
+      uint written = FileWriteString(h, content);
+
+      FileFlush(h);
+      FileClose(h);
+
+      if(written == 0)
+      {
+         Print("[LOGGER] Debate file write failed: ", path);
+         return false;
+      }
+
+      return true;
+   }
 
    // ---------------------------------------------------------
    // Build timestamp
@@ -315,27 +400,16 @@ public:
 
    // ---------------------------------------------------------
    // Debate Markdown archive
-   // Each call appends one complete Markdown document.
+   // Each debate is saved in a separate file
    // ---------------------------------------------------------
    bool Debate(const string markdown)
    {
       if(markdown == "")
          return false;
 
-      string timestamp =
-         "<!-- Archived: " + GetTimestamp() + " -->\r\n";
-
-      string content =
-         timestamp +
-         markdown +
-         "\r\n\r\n---\r\n\r\n";
-
-      return WriteRotating(
-         m_debatesDir,
-         ".md",
-         content
-      );
+      return WriteNewDebateFile(markdown);
    }
+
 };
 
 
