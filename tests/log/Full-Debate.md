@@ -1,7 +1,7 @@
 <!-- Archived: 2026.12.03 14:21:35 -->
 # MADS Debate Report
 
-## Debate
+## De
 
 ## FINAL RESULT
 
