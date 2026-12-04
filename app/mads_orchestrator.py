@@ -265,44 +265,7 @@ def _build_debate_report(reference_h1_id):
             "",
         ])
 
-    # --------------------------------------------------------
-    # 2. Existing formatted debate
-    # --------------------------------------------------------
-
-    formatted_lines = [
-        "## NOW THE FORMATTED DEBATE",
-        "",
-    ]
-
-    final_result = None
-
-    for event in events:
-        role = str(event["role"]).upper()
-        event_type = str(event["event_type"]).upper()
-        content = event["content"]
-
-        if role not in ("BUYER", "SELLER", "CRITIC"):
-            continue
-
-        if event_type == "MESSAGE":
-            formatted_lines.extend([
-                f"### {role}",
-                "",
-                str(content),
-                "",
-            ])
-
-        elif event_type == "FINAL_RESULT":
-            final_result = str(content)
-
-    formatted_lines.extend([
-        "## FINAL RESULT",
-        "",
-        final_result or "No final result was recorded.",
-        "",
-    ])
-
-    return "\n".join(raw_lines + formatted_lines).strip()
+    return "\n".join(raw_lines).strip()
 
 
 
