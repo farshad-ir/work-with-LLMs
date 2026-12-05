@@ -638,19 +638,14 @@ def _call_model(messages, tools):
                 )
 
 
-            try:
-                _append_debate(
-                    role="SYSTEM",
-                    event_type="PROMPT",
-                    content=_json(messages),
-                    model=model_id,
-                )
-            except Exception as log_exc:
-                _mads_finish_trace(
-                    "PROMPT_LOG_ERROR",
-                    error=str(log_exc)[:500],
-                    model=model_id,
-                )
+            
+            _append_debate(
+                role="SYSTEM",
+                event_type="PROMPT",
+                content=_json(messages),
+                model=model_id,
+            )
+
                 
             response = httpx.post(
                 f"{base_url}/chat/completions",
