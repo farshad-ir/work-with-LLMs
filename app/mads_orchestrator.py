@@ -707,19 +707,21 @@ def _call_model(messages, tools):
 # ============================================================
 # LLM-SELQ result summary
 # ============================================================
-
 def _summarize_selq(result):
     data = result.get("llm_selq", {})
 
-    return {
-        "requested_h1_count": data.get(
-            "requested_h1_count", 0
-        ),
-        "h1_count": len(data.get("h1_candles", [])),
-        "h6_count": len(data.get("h6_candles", [])),
-        "small_box_count": len(data.get("small_boxes", [])),
-    }
+    if not isinstance(data, dict):
+        return {}
 
+    summary = {}
+
+    for key, value in data.items():
+        if isinstance(value, list):
+            summary[key] = len(value)
+        else:
+            summary[key] = 1
+
+    return summary
 
 # ============================================================
 # CRITIC control
