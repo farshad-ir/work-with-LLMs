@@ -1280,7 +1280,6 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         "reference_h1_id": None,
     }
 
-
     # Run LLM-SELQ once before starting the debate.
     selq_result = run_llm_selq(3)
 
@@ -1290,10 +1289,9 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
 
     _append_debate(
         role="SYSTEM",
-        event_type="SELQ_RESULT",
+        event_type="TOOL_RESULT",
         content=selq_result,
     )
-
 
     
     current_role = "CRITIC"
