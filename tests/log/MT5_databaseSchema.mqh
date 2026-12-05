@@ -246,8 +246,8 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_CRITIC_CONTROL\",\"instruction\":\"CONTROL REQUIREMENT:\\nAfter evaluating the debate, you MUST call MADS-CONTROL to choose the next role or finish the debate.\\nDo not choose the next role only in ordinary text.\\nUse the instruction field to tell the next role what to do. You may specify how many H1 candles the role should request through LLM-SELQ.\\nUse FINISH when the debate has reached a sufficient conclusion.\",\"enabled\":1},"
 
-   "{\"name\":\"MADS_PARTICIPANT_DATA\",\"instruction\":\"DATA REQUIREMENT:\\nYou may request market data using LLM-SELQ.\\nChoose the number of recent H1 candles needed for your analysis.\\nAfter receiving the tool result, continue your analysis using both the returned data and your general knowledge.\\nWhen your analysis is complete, provide your conclusion in ordinary text.\",\"enabled\":1},"
-
+   "{\"name\":\"MADS_PARTICIPANT_DATA\",\"instruction\":\"DATA REQUIREMENT:\\nYou may request market data using LLM-SELQ.\\nStart with a relatively small number of recent H1 candles sufficient for your initial analysis. Do not request all available candles at once.\\nAfter examining the returned data, if you need more historical context, you may make another request for additional candles, up to the maximum number available in the H1 candle table.\\nAfter receiving the tool result, continue your analysis using both the returned data and your general knowledge.\\nWhen your analysis is complete, provide your conclusion in ordinary text.\",\"enabled\":1},"
+   
    "{\"name\":\"MADS_HISTORY_HEADER\",\"instruction\":\"Current MADS debate history:\",\"enabled\":1},"
 
    "{\"name\":\"MADS_INITIAL_CRITIC\",\"instruction\":\"You are activated first. Review the shared knowledge and begin the debate by choosing the next role. You MUST give both BUYER and SELLER at least one opportunity to speak before finishing the debate. Do not use FINISH until both BUYER and SELLER have each completed at least one speaking turn. After both have spoken, continue the debate as needed and decide when to finish.\",\"enabled\":1},"
@@ -268,8 +268,8 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_MAX_TURNS_EVENT\",\"instruction\":\"MADS stopped after reaching the maximum of {MAX_TURNS} turns.\",\"enabled\":1},"
 
-   "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMENT\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\",\"enabled\":1}"
-
+   "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMENT\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\\n\\nStart by requesting a relatively small number of candles sufficient for your initial analysis. Do not request all available candles at once. After examining the returned data, if you determine that more historical context is necessary, you may make another request for additional candles. Each request may retrieve up to {H1_CANDLE_COUNT} candles.\",\"enabled\":1}"
+   
    "]";
 
 
