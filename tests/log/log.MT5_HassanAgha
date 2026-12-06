@@ -78,7 +78,7 @@ string PendingDebateRequestId = "";
 long OpinionMaxIdBefore = 0;
 bool OpinionBaselineCaptured = false;
 int SimulationCycle = 0;
-
+int CurrentTimerInterval = 5;
 
 
 enum ENUM_SIMULATION_STATE
@@ -647,6 +647,33 @@ void ReadLatestOpinion()
 
 void OnTimer()
 {
+   string currentStep = g_eController.GetCurrentStep();
+
+   bool debateStepRunning =
+      currentStep == "INITIAL_DEBATE" ||
+      StringFind(currentStep, "START_DEBATE_") == 0;
+
+   int requiredInterval = debateStepRunning ? 120 : 5;
+
+   if(CurrentTimerInterval != requiredInterval)
+   {
+      if(EventSetTimer(requiredInterval))
+      {
+         CurrentTimerInterval = requiredInterval;
+
+         Print(
+            "[TIMER] Interval changed to ",
+            requiredInterval,
+            " seconds. CurrentStep=",
+            currentStep
+         );
+      }
+      else
+      {
+         Print("[TIMER] Failed to change interval.");
+      }
+   }
+
    if(!Gateway.ProcessControl())
       Print("[CONTROL] Emergency control processing failed.");
 
@@ -1781,7 +1808,8 @@ int OnInit()
       Print("[TIMER] Initialization failed.");
       return INIT_FAILED;
    }
-   
+   CurrentTimerInterval = 5;
+
    m_log.SetGateway(Gateway);
 
    Print("Hello again, Farshad!");
