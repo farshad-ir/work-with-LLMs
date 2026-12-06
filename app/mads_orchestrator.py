@@ -394,7 +394,10 @@ def _load_system_instruction(name):
 
 
 def _build_transcript():
+    
     events = _load_debate()
+
+    events = [e for e in events if e["event_type"] != "PROMPT"]
 
     lines = []
 
