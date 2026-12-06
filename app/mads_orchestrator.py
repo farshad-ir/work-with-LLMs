@@ -227,12 +227,55 @@ def _insert_final_opinion(conn, reference_h1_id, final_result):
 
     return cursor.lastrowid
         
+
 def _compact_prompt_for_report(content):
     try:
         messages = json.loads(content)
 
         if not isinstance(messages, list):
             return content
+
+        # Find the active MADS role from the system message.
+        target_role = None
+
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+
+            if message.get("role") != "system":
+                continue
+
+            system_content = message.get("content", "")
+
+            if not isinstance(system_content, str):
+                continue
+
+            role_match = re.search(
+                r"\bYou are acting as\s+(CRITIC|BUYER|SELLER)\b",
+                system_content,
+                re.IGNORECASE,
+            )
+
+            if role_match:
+                target_role = role_match.group(1).upper()
+                break
+
+        # Recognize actual debate event boundaries.
+        event_pattern = re.compile(
+            r"(?m)^\[(\d+)\]\s+"
+            r"(CRITIC|BUYER|SELLER|SYSTEM)"
+            r"\s*/\s*([A-Z][A-Z0-9_-]*)\s*:"
+        )
+
+        # Match complete embedded PROMPT blocks, regardless of role.
+        prompt_block_pattern = re.compile(
+            r"(?ims)"
+            r"^\[\d+\]\s+[A-Z][A-Z0-9_-]*"
+            r"\s*/\s*PROMPT\s*:"
+            r".*?"
+            r"(?=^\[\d+\]\s+[A-Z][A-Z0-9_-]*"
+            r"\s*/\s*[A-Z][A-Z0-9_-]*\s*:|\Z)"
+        )
 
         for message in messages:
             if not isinstance(message, dict):
@@ -246,12 +289,51 @@ def _compact_prompt_for_report(content):
             if not isinstance(user_content, str):
                 continue
 
-            # Remove complete embedded PROMPT event lines.
-            user_content = re.sub(
-                r"(?m)^\[\d+\]\s+SYSTEM\s*/\s*PROMPT:.*(?:\n|$)",
+            # Stage 1:
+            # Remove all recursively embedded PROMPT events.
+            user_content = prompt_block_pattern.sub(
                 "",
                 user_content,
             )
+
+            # Stage 2:
+            # Keep the history up to the end of the latest
+            # recorded turn belonging to the active role.
+            if target_role:
+                matches = list(
+                    event_pattern.finditer(user_content)
+                )
+
+                target_matches = [
+                    match
+                    for match in matches
+                    if match.group(2).upper() == target_role
+                ]
+
+                if target_matches:
+                    latest_target = target_matches[-1]
+
+                    next_other_role = next(
+                        (
+                            match
+                            for match in matches
+                            if match.start() > latest_target.start()
+                            and match.group(2).upper() != target_role
+                        ),
+                        None,
+                    )
+
+                    if next_other_role:
+                        user_content = user_content[
+                            :next_other_role.start()
+                        ].rstrip()
+
+            # Clean up excessive blank lines.
+            user_content = re.sub(
+                r"\n{3,}",
+                "\n\n",
+                user_content,
+            ).strip()
 
             message["content"] = user_content
 
@@ -259,7 +341,6 @@ def _compact_prompt_for_report(content):
 
     except (TypeError, ValueError):
         return content
-
 
 def _build_debate_report(reference_h1_id):
     events = _load_debate()
