@@ -1,5 +1,6 @@
 
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -226,6 +227,39 @@ def _insert_final_opinion(conn, reference_h1_id, final_result):
 
     return cursor.lastrowid
         
+def _compact_prompt_for_report(content):
+    try:
+        messages = json.loads(content)
+
+        if not isinstance(messages, list):
+            return content
+
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+
+            if message.get("role") != "user":
+                continue
+
+            user_content = message.get("content")
+
+            if not isinstance(user_content, str):
+                continue
+
+            # Remove complete embedded PROMPT event lines.
+            user_content = re.sub(
+                r"(?m)^\[\d+\]\s+SYSTEM\s*/\s*PROMPT:.*(?:\n|$)",
+                "",
+                user_content,
+            )
+
+            message["content"] = user_content
+
+        return _json(messages)
+
+    except (TypeError, ValueError):
+        return content
+
 
 def _build_debate_report(reference_h1_id):
     events = _load_debate()
@@ -259,9 +293,16 @@ def _build_debate_report(reference_h1_id):
         if event["created_at"]:
             metadata.append(f"created_at={event['created_at']}")
 
+        report_content = event["content"]
+
+        if event["event_type"] == "PROMPT":
+            report_content = _compact_prompt_for_report(
+                report_content
+            )
+
         raw_lines.extend([
             " | ".join(metadata),
-            str(event["content"]),
+            str(report_content),
             "",
         ])
 
