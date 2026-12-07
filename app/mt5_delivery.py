@@ -7,7 +7,11 @@ from app.mt5_sqlite import execute_command
 from app.mt5_thinker_room import consult_mt5
 from datetime import datetime, timezone
 from pathlib import Path
-from app.mads_orchestrator import run_mads_debate
+from app.mads_orchestrator import (
+    run_mads_debate,
+    _load_debate,
+    _compact_prompt_for_report,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -911,6 +915,14 @@ def get_mt5_response(client_id, request_id):
     if row["response_json"]:
         return json.loads(row["response_json"])
 
+    debate = _load_debate()
+    
+    for event in debate:
+        if event["event_type"] == "PROMPT":
+            event["content"] = _compact_prompt_for_report(
+                event["content"]
+            )
+    
     return {
         "protocol": "mt5-gateway",
         "version": 1,
@@ -919,7 +931,9 @@ def get_mt5_response(client_id, request_id):
         "request_id": request_id,
         "status": "PROCESSING",
         "response_id": None,
-        "payload": None,
+        "payload": {
+            "debate": debate,
+        },
     }
 
 def acknowledge_mt5_response(envelope):
