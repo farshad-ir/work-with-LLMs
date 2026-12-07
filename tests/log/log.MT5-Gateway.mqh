@@ -853,6 +853,91 @@ private:
    }
 
 
+   bool GatewayPollAndPersist ( const string clientId, const string requestId, GatewayEvent &event )
+   {
+      event = EVENT_NONE;
+   
+      string responseText;
+      string status;
+      string responseId;
+   
+      if(!GatewayPoll(clientId, requestId, responseText))
+      {
+         event = EVENT_NETWORK_ERROR;
+         return true;
+      }
+   
+      if(!GatewayParsePollResponse(
+         responseText,
+         clientId,
+         requestId,
+         status,
+         responseId
+      ))
+      {
+         event = EVENT_NETWORK_ERROR;
+         return true;
+      }
+   
+      // هر بار که مناظره در حال اجراست، Snapshot ذخیره می‌شود.
+      if(status == "PROCESSING")
+      {
+         CJAVal pollJson;
+   
+         if(pollJson.Deserialize(responseText))
+         {
+            string debateText =
+               pollJson["payload"]["debate"].Serialize();
+   
+            if(debateText != "")
+            {
+               string debateFile =
+                  m_debatesDir + "/" + requestId + ".json";
+   
+               int h = FileOpen(
+                  debateFile,
+                  FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
+               );
+   
+               if(h != INVALID_HANDLE)
+               {
+                  uint written = FileWriteString(h, debateText);
+                  FileClose(h);
+   
+                  if(written == 0)
+                     Print("[GATEWAY] Debate snapshot write failed.");
+               }
+               else
+               {
+                  Print("[GATEWAY] Cannot open Debate snapshot. error=",
+                        GetLastError());
+               }
+            }
+         }
+         else
+         {
+            Print("[GATEWAY] Cannot deserialize Debate snapshot.");
+         }
+   
+         event = EVENT_POLL_PROCESSING;
+         return true;
+      }
+   
+      // مسیر ذخیره پاسخ نهایی بدون تغییر باقی می‌ماند.
+      if(!GatewaySaveResponse(responseText))
+         return false;
+   
+      if(!GatewayCopySavedResponseToReceived(requestId))
+         return false;
+   
+      if(status == "COMPLETED")
+         event = EVENT_RESPONSE_COMPLETED;
+      else if(status == "FAILED" || status == "CANCELLED")
+         event = EVENT_RESPONSE_FAILED;
+   
+      return true;
+   }
+
    bool GatewayLoadPendingRequest(   string &clientId,   string &requestId )
    {
       clientId = "";
