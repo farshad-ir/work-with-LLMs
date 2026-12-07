@@ -431,6 +431,70 @@ def _load_role_instructions(role):
     finally:
         conn.close()
 
+
+
+
+
+def _build_role_input(role):
+    role = role.upper()
+    conn = _connect()
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT prompt, role, trigger
+            FROM Human_Intervention
+            WHERE enabled = 1
+              AND (
+                    role IS NULL
+                    OR TRIM(role) = ''
+                    OR UPPER(TRIM(role)) = ?
+              )
+            ORDER BY id ASC
+            """,
+            (role,),
+        ).fetchall()
+
+        trigger_header = _load_system_instruction(
+            "MADS_HUMAN_TRIGGER_HEADER"
+        )
+
+        role_input = []
+
+        for row in rows:
+            prompt = str(row["prompt"] or "").strip()
+            trigger = str(row["trigger"] or "").strip()
+
+            if not prompt:
+                continue
+
+            if not str(row["role"] or "").strip():
+                label = "GENERAL"
+            else:
+                label = "ROLE_INSTRUCTION"
+
+            item = f"{label}: {prompt}"
+
+            if trigger:
+                item += "\n" + trigger_header + "\n" + trigger
+
+            role_input.append(item)
+
+    finally:
+        conn.close()
+
+    for event in _load_debate():
+        if (
+            event["event_type"] == "MESSAGE"
+            and event["role"] in ("CRITIC", "BUYER", "SELLER")
+        ):
+            role_input.append(
+                f'{event["role"]}: {event["content"]}'
+            )
+
+    return role_input
+
+
 # ============================================================
 # Role prompts
 # ============================================================
@@ -865,8 +929,6 @@ def _summarize_selq(result):
     for key, value in data.items():
         if isinstance(value, list):
             summary[key] = len(value)
-        elif key == "requested_h1_count":
-            summary[key] = value
 
     return summary
 
