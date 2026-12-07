@@ -851,85 +851,42 @@ private:
       return true;
    }
    
-   bool GatewayPollAndPersist(   const string clientId,   const string requestId,   GatewayEvent &event)
+   if(status == "PROCESSING")
    {
-      event = EVENT_NONE;
+      CJAVal pollJson;
    
-      string responseText;
-      string status;
-      string responseId;
+      if(!pollJson.Deserialize(responseText))
+         return false;
    
-      if(!GatewayPoll(clientId, requestId, responseText))
+      string debateText = pollJson["payload"]["debate"].Serialize();
+   
+      if(debateText != "")
       {
-         event = EVENT_NETWORK_ERROR;
-         return true;
-      }
+         string debateFile =
+            m_debatesDir + "/" + requestId + ".json";
    
-      if(!GatewayParsePollResponse(
-         responseText,
-         clientId,
-         requestId,
-         status,
-         responseId
-      ))
-      {
-         event = EVENT_NETWORK_ERROR;
-         return true;
-      }
+         int h = FileOpen(
+            debateFile,
+            FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
+         );
    
-
-      if(status == "PROCESSING")
-      {
-         CJAVal pollJson;
-      
-         if(!pollJson.Deserialize(responseText))
-            return false;
-      
-         string debateText = pollJson["payload"]["debate"].Serialize();
-      
-         if(debateText != "")
+         if(h == INVALID_HANDLE)
          {
-            string debateFile =
-               m_debatesDir + "/" + requestId + ".json";
-      
-            int h = FileOpen(
-               debateFile,
-               FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
-            );
-      
-            if(h == INVALID_HANDLE)
-            {
-               Print("[GATEWAY] Cannot open Debate snapshot file. error=", GetLastError());
-               return false;
-            }
-      
-            uint written = FileWriteString(h, debateText);
-            FileClose(h);
-      
-            if(written == 0)
-            {
-               Print("[GATEWAY] Failed to write Debate snapshot.");
-               return false;
-            }
+            Print("[GATEWAY] Cannot open Debate snapshot file. error=", GetLastError());
+            return false;
          }
-      
-         event = EVENT_POLL_PROCESSING;
-         return true;
+   
+         uint written = FileWriteString(h, debateText);
+         FileClose(h);
+   
+         if(written == 0)
+         {
+            Print("[GATEWAY] Failed to write Debate snapshot.");
+            return false;
+         }
       }
-
    
-      // پاسخ نهایی باید قبل از تغییر وضعیت ذخیره شود.
-      if(!GatewaySaveResponse(responseText))
-         return false;
-   
-      if(!GatewayCopySavedResponseToReceived(requestId))
-         return false;
-   
-   if(status == "COMPLETED")
-      event = EVENT_RESPONSE_COMPLETED;
-   else if(status == "FAILED" || status == "CANCELLED")
-      event = EVENT_RESPONSE_FAILED;
-   
+      event = EVENT_POLL_PROCESSING;
       return true;
    }
    
