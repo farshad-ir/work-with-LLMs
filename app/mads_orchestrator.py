@@ -865,8 +865,8 @@ def _summarize_selq(result):
     for key, value in data.items():
         if isinstance(value, list):
             summary[key] = len(value)
-    elif key == "requested_h1_count":
-        summary[key] = value
+        elif key == "requested_h1_count":
+            summary[key] = value
 
     return summary
 
