@@ -764,10 +764,32 @@ def _call_model(messages, tools):
 
 
             
+            prompt_for_debate = []
+            
+            for msg in messages:
+                if msg.get("role") == "tool":
+                    try:
+                        tool_result = json.loads(msg.get("content", "{}"))
+            
+                        if "llm_selq" in tool_result:
+                            prompt_for_debate.append({
+                                **msg,
+                                "content": _json(
+                                    _summarize_selq(tool_result)
+                                ),
+                            })
+                        else:
+                            prompt_for_debate.append(msg)
+            
+                    except (json.JSONDecodeError, TypeError):
+                        prompt_for_debate.append(msg)
+                else:
+                    prompt_for_debate.append(msg)
+            
             _append_debate(
                 role="SYSTEM",
                 event_type="PROMPT",
-                content=_json(messages),
+                content=_json(prompt_for_debate),
                 model=model_id,
             )
 
