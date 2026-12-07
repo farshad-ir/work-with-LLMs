@@ -501,14 +501,6 @@ def _build_role_input(role):
 def _build_system_prompt(role, instruction=None):
     role = role.upper()
 
-    instructions = _load_role_instructions(role)
-
-    if not instructions:
-        raise RuntimeError(
-            f"No enabled Human_Intervention prompt found "
-            f"for role {role}."
-        )
-
     sections = [
         _load_system_instruction(
             "MADS_ROLE_HEADER"
@@ -517,8 +509,6 @@ def _build_system_prompt(role, instruction=None):
         _load_system_instruction(
             "MADS_COMMON"
         ),
-
-        "\n\n---\n\n".join(instructions),
     ]
 
     if instruction:
@@ -542,8 +532,6 @@ def _build_system_prompt(role, instruction=None):
         )
 
     return "\n\n".join(sections)
-
-
 
 
 def _load_system_instruction(name):
@@ -1150,21 +1138,14 @@ def _run_role_turn(role, instruction=None, debate_context=None):
         instruction=instruction,
     )
 
-    transcript = _build_transcript()
-
+    role_input = _build_role_input(role)
+    
     messages = [
+        {"role": "system", "content": system_prompt},
         {
-            "role": "system",
-            "content": system_prompt,
+            "role": "user",
+            "content": _json(role_input),
         },
-            {
-                "role": "user",
-                "content": (
-                    _load_system_instruction("MADS_HISTORY_HEADER")
-                    + "\n\n"
-                    + transcript
-                ),
-            },
     ]
 
     tools = _build_tool_definitions(role)
