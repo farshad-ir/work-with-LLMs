@@ -877,11 +877,46 @@ private:
          return true;
       }
    
+
       if(status == "PROCESSING")
       {
+         CJAVal pollJson;
+      
+         if(!pollJson.Deserialize(responseText))
+            return false;
+      
+         string debateText = pollJson["payload"]["debate"].Serialize();
+      
+         if(debateText != "")
+         {
+            string debateFile =
+               m_debatesDir + "/" + requestId + ".json";
+      
+            int h = FileOpen(
+               debateFile,
+               FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
+            );
+      
+            if(h == INVALID_HANDLE)
+            {
+               Print("[GATEWAY] Cannot open Debate snapshot file. error=", GetLastError());
+               return false;
+            }
+      
+            uint written = FileWriteString(h, debateText);
+            FileClose(h);
+      
+            if(written == 0)
+            {
+               Print("[GATEWAY] Failed to write Debate snapshot.");
+               return false;
+            }
+         }
+      
          event = EVENT_POLL_PROCESSING;
          return true;
       }
+
    
       // پاسخ نهایی باید قبل از تغییر وضعیت ذخیره شود.
       if(!GatewaySaveResponse(responseText))
