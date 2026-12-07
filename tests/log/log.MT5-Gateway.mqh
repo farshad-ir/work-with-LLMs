@@ -777,6 +777,7 @@ private:
       return true;
    }
    
+
    bool GatewaySaveResponse(const string responseText)
    {
       int h = FileOpen(
@@ -803,6 +804,7 @@ private:
       return true;
    }
    
+   
    bool GatewayCopySavedResponseToReceived(const string requestId)
    {
       int source = FileOpen(
@@ -821,7 +823,6 @@ private:
    
       if(responseText == "")
          return false;
-
    
       string receivedFile =
          m_receivedDir + "/" + requestId + ".json";
@@ -849,47 +850,8 @@ private:
    
       Print("[GATEWAY] m_response saved to received: ", receivedFile);
       return true;
-   
-   
-      if(status == "PROCESSING")
-      {
-         CJAVal pollJson;
-      
-         if(!pollJson.Deserialize(responseText))
-            return false;
-      
-         string debateText = pollJson["payload"]["debate"].Serialize();
-      
-         if(debateText != "")
-         {
-            string debateFile =
-               m_debatesDir + "/" + requestId + ".json";
-      
-            int h = FileOpen(
-               debateFile,
-               FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
-            );
-      
-            if(h == INVALID_HANDLE)
-            {
-               Print("[GATEWAY] Cannot open Debate snapshot file. error=", GetLastError());
-               return false;
-            }
-      
-            uint written = FileWriteString(h, debateText);
-            FileClose(h);
-      
-            if(written == 0)
-            {
-               Print("[GATEWAY] Failed to write Debate snapshot.");
-               return false;
-            }
-         }
-      
-         event = EVENT_POLL_PROCESSING;
-         return true;
-      }
    }
+
 
    bool GatewayLoadPendingRequest(   string &clientId,   string &requestId )
    {
