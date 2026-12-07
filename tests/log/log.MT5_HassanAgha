@@ -1,0 +1,2522 @@
+//+------------------------------------------------------------------+
+//|                                                            2.mq5 |
+//+------------------------------------------------------------------+
+#property version   "2.50"
+#property strict
+
+enum ENUM_CANDLE_SEND_MODE
+{
+   Create,
+   Append
+};
+
+
+input string InpGatewayClientId = "mt5_terminal_01";
+input string InpGatewayFolderName = "LLM-B";
+
+
+#include "MT5-Gateway.mqh"
+
+#include <JAson.mqh>
+
+#include "Common.mqh"
+#include "MovingAverages.mqh"
+#include "Structure.mqh"
+
+#include "MA_RIVER\\MaRiverObserver.mqh"
+
+#include "MA_BOX\\FractalGeometry.mqh"
+#include "MA_BOX\\FlatZoneSmallBoxObserver.mqh"
+
+#include "MA_INERTIA\\RainBowDynamics.mqh"
+#include "MA_INERTIA\\ZigZagEngine.mqh"
+#include "MA_INERTIA\\MABifurcation.mqh"
+#include "MA_INERTIA\\ZigZagAdvisor.mqh"
+
+#include "MT5_databaseSchema.mqh"
+#include "MT5_MADS_Setup.mqh"
+#include "MT5_Logger.mqh"
+#include "MT5-ExecutionController.mqh"
+
+//+------------------------------------------------------------------+
+//| Configuration                                                    |
+//+------------------------------------------------------------------+
+#define H1_HISTORY_CAPACITY 101
+#define H6_HISTORY_CAPACITY 21
+
+
+//+------------------------------------------------------------------+
+//| Global objects                                                   |
+//+------------------------------------------------------------------+
+CMT5DatabaseSchema schema;
+CMADSSetup MADS;
+CExecutionController g_eController;
+
+
+CMovingAverages g_ma_h1;
+CMovingAverages g_ma_h6;
+
+CMaRiver H1_river;
+CMaRiver H6_river;
+
+CMABifurcation mabif_h1;
+CMABifurcation mabif_h6;
+
+CJAVal ajson;
+
+uchar response[16384];
+
+string h1Candles = "";
+string h6Candles = "";
+datetime LastCandle = 0 ;
+datetime BuiltLastCandle = 0;
+datetime HassanLastBoxBar = 0;
+datetime HassanBoxStart = D'2023.01.01 00:00';
+int RequestedSendNextCount = 0;
+bool SimulationPhase = false;
+string PendingDebateRequestId = "";
+long OpinionMaxIdBefore = 0;
+bool OpinionBaselineCaptured = false;
+int SimulationCycle = 0;
+int CurrentTimerInterval = 5;
+
+
+enum ENUM_SIMULATION_STATE
+{
+   SIM_IDLE,                  // شبیه‌سازی هنوز شروع نشده
+   SIM_INITIAL_DEBATE,        // شروع مناظره اولیه
+   SIM_WAIT_INITIAL_OPINION,  // انتظار برای Opinion اولیه
+   SIM_SEND_NEXT,             // ارسال کندل بعدی
+   SIM_START_DEBATE,          // شروع مناظره چرخه جاری
+   SIM_WAIT_OPINION,          // انتظار برای Opinion چرخه جاری
+   SIM_FINISHED               // پایان شبیه‌سازی
+};
+
+ENUM_SIMULATION_STATE SimulationState = SIM_IDLE;
+
+
+
+CStructure        m_stc;
+CFractalGeometry  m_fractal;
+CMT5Gateway Gateway;
+CMT5Logger m_log;
+
+
+
+
+struct SmallBoxRecord
+{
+   datetime startTime;
+   datetime endTime;
+   double highPrice;
+   double lowPrice;
+};
+
+long LastPrintedOpinionId = 0;
+
+string SimulationStateText(const ENUM_SIMULATION_STATE state)
+{
+   switch(state)
+   {
+      case SIM_IDLE:                 return "IDLE";
+      case SIM_INITIAL_DEBATE:       return "INITIAL_DEBATE";
+      case SIM_WAIT_INITIAL_OPINION: return "WAIT_INITIAL_OPINION";
+      case SIM_SEND_NEXT:            return "SEND_NEXT";
+      case SIM_START_DEBATE:         return "START_DEBATE";
+      case SIM_WAIT_OPINION:         return "WAIT_OPINION";
+      case SIM_FINISHED:             return "FINISHED";
+   }
+
+   return "UNKNOWN";
+}
+
+string ExecutionStepName(
+   const ENUM_SIMULATION_STATE state,
+   const int cycle
+)
+{
+   switch(state)
+   {
+      case SIM_INITIAL_DEBATE:
+         return "INITIAL_DEBATE";
+
+      case SIM_WAIT_INITIAL_OPINION:
+         return "WAIT_INITIAL_OPINION";
+
+      case SIM_SEND_NEXT:
+         return "SEND_NEXT_" + IntegerToString(cycle);
+
+      case SIM_START_DEBATE:
+         return "START_DEBATE_" + IntegerToString(cycle);
+
+      case SIM_WAIT_OPINION:
+         return "WAIT_OPINION_" + IntegerToString(cycle);
+   }
+
+   return "";
+}
+
+
+
+void SetSimulationState(
+   const ENUM_SIMULATION_STATE nextState,
+   const string reason
+)
+{
+   ENUM_SIMULATION_STATE previousState = SimulationState;
+
+   if(previousState == nextState)
+      return;
+
+   int nextCycle = SimulationCycle;
+
+   // Each SEND-NEXT starts a new simulation cycle.
+   if(nextState == SIM_SEND_NEXT)
+      nextCycle++;
+
+   // Complete the previous execution step.
+   if(previousState != SIM_IDLE &&
+      previousState != SIM_FINISHED)
+   {
+      string previousStep = ExecutionStepName(
+         previousState,
+         SimulationCycle
+      );
+
+      if(!g_eController.CompleteStep(previousStep))
+      {
+         Print(
+            "[EXECUTION] Could not complete previous step: ",
+            previousStep
+         );
+         return;
+      }
+   }
+
+   // Start the next execution step.
+   string nextStep = ExecutionStepName(
+      nextState,
+      nextCycle
+   );
+
+   if(nextStep != "")
+   {
+      if(!g_eController.BeginStep(nextStep))
+      {
+         Print(
+            "[EXECUTION] Could not begin next step: ",
+            nextStep
+         );
+         return;
+      }
+   }
+
+   SimulationCycle = nextCycle;
+   SimulationState = nextState;
+
+   m_log.Simulation(
+      "STATE_CHANGE | From=" + SimulationStateText(previousState) +
+      " | To=" + SimulationStateText(nextState) +
+      " | Reason=" + reason
+   );
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool BuildCandleSeries(
+   const bool reset,
+   const datetime start,
+   const datetime end
+)
+{
+   h1Candles = "";
+   h6Candles = "";
+   BuiltLastCandle = 0;
+
+   if(reset && end <= 0)
+      return false;
+
+   int h1Seconds = PeriodSeconds(PERIOD_H1);
+   int h6Seconds = PeriodSeconds(PERIOD_H6);
+
+   if(h1Seconds <= 0 || h6Seconds <= 0)
+      return false;
+
+   // Refresh moving averages
+   g_ma_h1.Update();
+   g_ma_h6.Update();
+
+   MqlRates h1Rates[];
+   MqlRates h6Rates[];
+
+   ArraySetAsSeries(h1Rates, true);
+   ArraySetAsSeries(h6Rates, true);
+
+   int h1Copied = 0;
+   int h6Copied = 0;
+
+   //==================================================
+   // RESET: Build historical series
+   //==================================================
+   if(reset)
+   {
+      if(start <= 0 || start >= end)
+         return false;
+
+      datetime h1WarmupStart =
+         start - (H1_HISTORY_CAPACITY * h1Seconds);
+
+      datetime h6WarmupStart =
+         start - (H6_HISTORY_CAPACITY * h6Seconds);
+
+      h1Copied = CopyRates(
+         _Symbol,
+         PERIOD_H1,
+         h1WarmupStart,
+         end,
+         h1Rates
+      );
+
+      h6Copied = CopyRates(
+         _Symbol,
+         PERIOD_H6,
+         h6WarmupStart,
+         end,
+         h6Rates
+      );
+
+      if(h1Copied <= 0 || h6Copied <= 0)
+      {
+         Print("[CANDLES] Historical CopyRates failed. H1=",
+               h1Copied, " H6=", h6Copied);
+         return false;
+      }
+
+      // Reset calculation state
+      mabif_h1.Reset();
+      mabif_h6.Reset();
+
+      // H1: oldest to newest
+      for(int i = h1Copied - 1; i >= 0; i--)
+      {
+         datetime barStart = h1Rates[i].time;
+         datetime barEnd   = barStart + h1Seconds;
+
+         if(barEnd > end)
+            continue;
+
+         int shift = iBarShift(
+            _Symbol,
+            PERIOD_H1,
+            barStart,
+            true
+         );
+
+         if(shift < 0)
+            return false;
+
+         H1_river.Update(shift);
+
+         int dir = mabif_h1.AddPoint(
+            H1_river.Center()
+         );
+
+         // Warmup candles are calculated but not exported
+         if(barStart < start)
+            continue;
+
+         if(h1Candles != "")
+            h1Candles += ",";
+
+         h1Candles += BuildCandleObject(
+            h1Rates[i],
+            H1_river.Center(),
+            H1_river.Width(),
+            dir
+         );
+         BuiltLastCandle = barEnd;
+      }
+
+      // H6: oldest to newest
+      for(int i = h6Copied - 1; i >= 0; i--)
+      {
+         datetime barStart = h6Rates[i].time;
+         datetime barEnd   = barStart + h6Seconds;
+
+         if(barEnd > end)
+            continue;
+
+         int shift = iBarShift(
+            _Symbol,
+            PERIOD_H6,
+            barStart,
+            true
+         );
+
+         if(shift < 0)
+            return false;
+
+         H6_river.Update(shift);
+
+         int dir = mabif_h6.AddPoint(
+            H6_river.Center()
+         );
+
+         if(barStart < start)
+            continue;
+
+         if(h6Candles != "")
+            h6Candles += ",";
+
+         h6Candles += BuildCandleObject(
+            h6Rates[i],
+            H6_river.Center(),
+            H6_river.Width(),
+            dir
+         );
+      }
+
+      return (h1Candles != "");
+   }
+
+   //==================================================
+   // SEND-NEXT: Find the next available H1 candle
+   //==================================================
+
+   if(start <= 0)
+      return false;
+
+   datetime searchEnd = start + (30 * 86400);
+
+   h1Copied = CopyRates(
+      _Symbol,
+      PERIOD_H1,
+      start,
+      searchEnd,
+      h1Rates
+   );
+
+   if(h1Copied <= 0)
+      return false;
+
+   // Find the earliest available candle after LastCandle
+   int h1Index = -1;
+
+   for(int i = h1Copied - 1; i >= 0; i--)
+   {
+      if(h1Rates[i].time >= start)
+      {
+         h1Index = i;
+         break;
+      }
+   }
+
+   
+   if(h1Index >= 0)
+   {
+      // Show three candles before and three candles after selection.
+      for(int i = h1Index + 3; i >= h1Index - 3; i--)
+      {
+         if(i < 0 || i >= h1Copied)
+            continue;
+  
+      }
+   }
+
+
+   if(h1Index < 0)
+      return false;
+
+   datetime targetEnd = h1Rates[h1Index].time + h1Seconds;
+
+   int h1Shift = iBarShift(
+      _Symbol,
+      PERIOD_H1,
+      h1Rates[h1Index].time,
+      true
+   );
+
+   if(h1Shift < 0)
+      return false;
+
+   H1_river.Update(h1Shift);
+
+   int h1Dir = mabif_h1.AddPoint(
+      H1_river.Center()
+   );
+
+   h1Candles = BuildCandleObject(
+      h1Rates[h1Index],
+      H1_river.Center(),
+      H1_river.Width(),
+      h1Dir
+   );
+
+   BuiltLastCandle = targetEnd;
+
+   // H6 only when this H1 candle closes on a 6-hour boundary
+   MqlDateTime tm;
+   TimeToStruct(targetEnd, tm);
+
+   if(tm.hour % 6 == 0 && tm.min == 0)
+   {
+      h6Copied = CopyRates(
+         _Symbol,
+         PERIOD_H6,
+         targetEnd - h6Seconds,
+         targetEnd,
+         h6Rates
+      );
+
+      if(h6Copied <= 0)
+         return false;
+
+      int h6Index = -1;
+
+      for(int i = 0; i < h6Copied; i++)
+      {
+         if(h6Rates[i].time + h6Seconds == targetEnd)
+         {
+            h6Index = i;
+            break;
+         }
+      }
+
+      if(h6Index < 0)
+         return false;
+
+      int h6Shift = iBarShift(
+         _Symbol,
+         PERIOD_H6,
+         h6Rates[h6Index].time,
+         true
+      );
+
+      if(h6Shift < 0)
+         return false;
+
+      H6_river.Update(h6Shift);
+
+      int h6Dir = mabif_h6.AddPoint(
+         H6_river.Center()
+      );
+
+      h6Candles = BuildCandleObject(
+         h6Rates[h6Index],
+         H6_river.Center(),
+         H6_river.Width(),
+         h6Dir
+      );
+   }
+
+   return (h1Candles != "");
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void ReadLatestOpinion()
+{
+   string data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[";
+   data += "\"id\",";
+   data += "\"symbol\",";
+   data += "\"timeframe\",";
+   data += "\"candle_reference\",";
+   data += "\"opinion\"";
+   data += "],";
+   data += "\"limit\":20";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      m_log.Infrastructure("Opinions database request failed.");
+      return;
+   }
+
+   CJAVal response_1;
+
+   if(!Gateway.ReadLastResponse(response_1))
+   {
+      m_log.Infrastructure("Cannot read Opinions database response.");
+      return;
+   }
+
+   if(response_1["payload"]["operation"]["command"].ToStr() != "SELA" ||
+      response_1["payload"]["operation"]["result"]["table"].ToStr() != "Opinions")
+   {
+      m_log.Infrastructure("Response does not belong to Opinions query.");
+      return;
+   }
+
+   CJAVal records =
+      response_1["payload"]["operation"]["result"]["records"];
+
+   long latestId = 0;
+   string latestOpinion = "";
+   string latestCandleReference = "";
+
+   for(int i = 0; i < records.Size(); i++)
+   {
+      if(records[i]["symbol"].ToStr() != _Symbol)
+         continue;
+
+      if(records[i]["timeframe"].ToStr() != "H1")
+         continue;
+
+      string opinion = records[i]["opinion"].ToStr();
+
+      if(opinion == "")
+         continue;
+
+      long id = records[i]["id"].ToInt();
+
+      if(id > latestId)
+      {
+         latestId = id;
+         latestOpinion = opinion;
+         latestCandleReference =
+            records[i]["candle_reference"].ToStr();
+      }
+   }
+
+   if(latestId <= LastPrintedOpinionId || latestOpinion == "")
+      return;
+
+   m_log.Simulation(
+      "LATEST_OPINION_ARCHIVED | ID=" +
+      IntegerToString(latestId) +
+      " | Symbol=" + _Symbol +
+      " | Timeframe=H1" +
+      " | Candle=" + latestCandleReference +
+      " | Theory=" + latestOpinion
+   );
+
+   LastPrintedOpinionId = latestId;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void OnTimer()
+{
+   string currentStep = g_eController.GetCurrentStep();
+
+   bool debateStepRunning =
+      currentStep == "INITIAL_DEBATE" ||
+      StringFind(currentStep, "START_DEBATE_") == 0;
+
+   int requiredInterval = debateStepRunning ? 120 : 5;
+
+   if(CurrentTimerInterval != requiredInterval)
+   {
+      if(EventSetTimer(requiredInterval))
+      {
+         CurrentTimerInterval = requiredInterval;
+
+         Print(
+            "[TIMER] Interval changed to ",
+            requiredInterval,
+            " seconds. CurrentStep=",
+            currentStep
+         );
+      }
+      else
+      {
+         Print("[TIMER] Failed to change interval.");
+      }
+   }
+
+   if(!Gateway.ProcessControl())
+      Print("[CONTROL] Emergency control processing failed.");
+
+   if(!Gateway.ResumePendingRequest()){
+      double fuzul = 0;
+      //Print("[GATEWAY] Pending request recovery failed.");
+      fuzul += 1;
+   }
+
+   if(!Gateway.RunCommands())
+      Print("[COMMANDS] Command execution failed.");
+
+   if(Gateway.IsMT5ResendPending())
+      HandleCabinOrder();
+   
+   Gateway.consume_cabin_flag();
+
+   
+   
+   if(SimulationPhase)
+   {
+      ReadLatestOpinion();
+
+      m_log.Simulation(
+         "TIMER_TICK | State=" + SimulationStateText(SimulationState) +
+         " | RemainingSENDNEXT=" +
+         IntegerToString(RequestedSendNextCount)
+      );
+   }
+   
+   Simulation();
+}
+
+
+
+
+
+
+
+bool InitializeLLMTables()
+{
+   string data = "{";
+
+   data += "\"command\":\"CHART-INIT\",";
+   data += "\"operations\":[";
+
+   // Opinions
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":" + schema.OPINIONS_COLUMNS;
+   data += "},";
+
+   // Trades
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"Trades\",";
+   data += "\"columns\":" + schema.TRADES_COLUMNS;
+   data += "},";
+
+   // System Instructions
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"System_Instructions\",";
+   data += "\"columns\":" + schema.SYSTEM_INSTRUCTIONS_COLUMNS;
+   data += ",\"unique\":" + schema.SYSTEM_INSTRUCTIONS_UNIQUE;
+   data += "},";
+
+   // Insert initial System Instructions
+   data += "{";
+   data += "\"command\":\"INSR\",";
+   data += "\"table\":\"System_Instructions\",";
+   data += "\"records\":" + schema.SYSTEM_INSTRUCTIONS_INSERT;
+   data += "},";
+
+   // Opinion Trade
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"Opinion_Trade\",";
+   data += "\"columns\":" + schema.OPINION_TRADE_COLUMNS;
+   data += "},";
+
+   // Simulated Trades
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"Simulated_Trades\",";
+   data += "\"columns\":" + schema.SIMULATED_TRADES_COLUMNS;
+   data += "}";
+
+   data += "]}";
+
+   m_log.Infrastructure(
+      "Sending five table definitions and System Instructions."
+   );
+
+   bool success = Gateway.ExecuteRequest(data);
+
+   if(success)
+      m_log.Infrastructure(
+         "Five tables created and System Instructions inserted successfully."
+      );
+   else
+      m_log.Infrastructure("Table initialization failed.");
+
+   return success;
+}
+
+
+
+bool InitializeLLMDebate()
+{
+   // ==================================================
+   // STEP 1: Submit only if there is no pending request
+   // ==================================================
+
+   if(PendingDebateRequestId == "")
+   {
+      string records = MADS.GetDebateKnowledgeJSON();
+
+      if(records == "" || records == "[]")
+      {
+         m_log.Simulation("Common Knowledge is empty.");
+         return false;
+      }
+
+      string data = "{";
+
+      data += "\"command\":\"CHART-INIT\",";
+      data += "\"run_mads\":true,";
+      data += "\"operations\":[";
+
+      data += "{";
+      data += "\"command\":\"MAKE\",";
+      data += "\"table\":\"Debate\",";
+      data += "\"columns\":" + schema.DEBATE_COLUMNS;
+      data += "},";
+
+      data += "{";
+      data += "\"command\":\"INSR\",";
+      data += "\"table\":\"Debate\",";
+      data += "\"records\":" + records;
+      data += "}";
+
+      data += "]}";
+
+      m_log.Simulation(
+         "Submitting Debate initialization request."
+      );
+
+      bool success = Gateway.ExecuteRequest(data);
+
+      string requestId = "";
+
+      if(success)
+         requestId = Gateway.GetLastCompletedRequestId();
+      else
+         requestId = Gateway.GetActiveRequestId();
+
+      if(requestId == "")
+      {
+         m_log.Simulation(
+            "Debate request failed without a recoverable Request ID."
+         );
+
+         return false;
+      }
+
+      PendingDebateRequestId = requestId;
+
+      m_log.Simulation(
+         "Debate Request ID captured: " + requestId
+      );
+   }
+
+   // ==================================================
+   // STEP 2: Check the existing request
+   // ==================================================
+
+   string status;
+
+   if(!Gateway.CheckRequest(
+      PendingDebateRequestId,
+      status
+   ))
+   {
+      m_log.Simulation(
+         "Cannot inspect Debate request. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   // ==================================================
+   // STEP 3: Handle request status
+   // ==================================================
+
+   if(status == "PENDING")
+   {
+      m_log.Simulation(
+         "Debate request still pending. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   if(status == "UNKNOWN")
+   {
+      m_log.Simulation(
+         "Debate request status UNKNOWN. Automatic retry blocked. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   if(status == "FAILED" || status == "CANCELLED")
+   {
+      m_log.Simulation(
+         "Debate request ended with status=" +
+         status +
+         ". Automatic retry blocked. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   if(status != "COMPLETED")
+      return false;
+
+   // ==================================================
+   // STEP 4: Read the response
+   // ==================================================
+
+   CJAVal respo;
+
+   if(!Gateway.ReadResponse(
+      PendingDebateRequestId,
+      respo
+   ))
+   {
+      m_log.Simulation(
+         "Cannot read completed Debate response. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   if(respo["status"].ToStr() != "COMPLETED")
+      return false;
+
+   // ==================================================
+   // STEP 5: Validate MADS report
+   // ==================================================
+
+   CJAVal madsResult = respo["payload"]["mads"];
+
+   if(madsResult["success"].ToBool() != true)
+   {
+      m_log.Simulation(
+         "MADS execution was not successful. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   string debateReport =
+      madsResult["debate_report"].ToStr();
+
+   if(debateReport == "")
+   {
+      m_log.Simulation(
+         "Debate report is empty. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   // ==================================================
+   // STEP 6: Append Markdown report using rotating logger
+   // ==================================================
+
+   if(!m_log.Debate(debateReport))
+   {
+      m_log.Simulation(
+         "Debate Markdown archive failed. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   m_log.Simulation(
+      "DEBATE_REPORT_ARCHIVED | ID=" +
+      PendingDebateRequestId
+   );
+
+
+   // ==================================================
+   // STEP 7: Acknowledge only after successful save
+   // ==================================================
+
+   if(!Gateway.AcknowledgeConsumption(
+      PendingDebateRequestId
+   ))
+   {
+      m_log.Simulation(
+         "Cannot acknowledge Debate response consumption. ID=" +
+         PendingDebateRequestId
+      );
+
+      return false;
+   }
+
+   // ==================================================
+   // STEP 8: Release ownership
+   // ==================================================
+
+   m_log.Simulation(
+      "Debate initialized and report archived successfully. ID=" +
+      PendingDebateRequestId
+   );
+
+   PendingDebateRequestId = "";
+
+   return true;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+bool InitializeLLMHumanIntervention()
+{
+   string records = MADS.GetHumanInterventionJSON();
+
+   if(records == "" || records == "[]")
+   {
+      m_log.Infrastructure("Human instructions are empty.");
+      return false;
+   }
+
+   string data = "{";
+
+   data += "\"command\":\"CHART-INIT\",";
+   data += "\"operations\":[";
+
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"Human_Intervention\",";
+   data += "\"columns\":" + schema.HUMAN_INTERVENTION_COLUMNS;
+   data += "},";
+
+   data += "{";
+   data += "\"command\":\"INSR\",";
+   data += "\"table\":\"Human_Intervention\",";
+   data += "\"records\":" + records;
+   data += "}";
+
+   data += "]}";
+
+   Print("[LLM-HUMAN] Creating Human_Intervention and inserting instructions.");
+
+   bool success = Gateway.ExecuteRequest(data);
+
+   if(success)
+      Print("[LLM-HUMAN] Human instructions initialized successfully.");
+   else
+      Print("[LLM-HUMAN] Human initialization failed.");
+
+   return success;
+}
+
+
+
+void HandleCabinOrder()
+{
+   CJAVal order = Gateway.get_cabin_order();
+   
+   Print("[CABIN] ", order.Serialize());
+   
+   string cabinCommand = order["command"].ToStr();
+
+   // -----------------------------------------
+   // LLM-GROUP
+   // -----------------------------------------
+   if(cabinCommand == "LLM-GROUP")
+   {
+
+      string operation = order["operation"].ToStr();
+   
+      bool success = false;
+   
+      if(operation == "INIT")
+      {
+         success = InitializeLLMTables();
+      }
+      else if(operation == "DEBATE")
+      {
+         success = InitializeLLMDebate();
+      }
+      else if(operation == "HUMAN")
+      {
+         success = InitializeLLMHumanIntervention();
+      }
+      else
+      {
+         Print("[LLM-GROUP] Unknown operation: ", operation);
+      }
+   
+      if(!Gateway.CompleteCabinCommand(
+         success ? "COMPLETED" : "FAILED"
+      ))
+      {
+         Print("[LLM-GROUP] Could not update Cabin command status.");
+      }
+   
+      return;
+   }
+   
+   // -----------------------------------------
+   // MT5-RESEND
+   // -----------------------------------------
+   else if(cabinCommand == "MT5-RESEND")
+   {
+      string operation = order["operation"].ToStr();
+      bool processed = false;
+   
+      if(operation == "TAKE-DATE")
+      {
+         // Start the complete simulation operation.
+         if(!g_eController.BeginOperation("TAKE_DATE_SIMULATION"))
+            return;
+
+         SimulationCycle = 0;
+      
+         // STEP 1: Validate input
+         g_eController.BeginStep("VALIDATE_TAKE_DATE");
+      
+         string startText = order["start"].ToStr();
+         string endText   = order["end"].ToStr();
+      
+         StringReplace(startText, "-", ".");
+         StringReplace(endText, "-", ".");
+      
+         datetime startTime = StringToTime(startText);
+         datetime endTime   = StringToTime(endText);
+      
+         RequestedSendNextCount = (int)order["count"].ToInt();
+      
+         if(startTime <= 0 || endTime <= 0 || startTime >= endTime)
+         {
+            g_eController.FailStep(
+               "VALIDATE_TAKE_DATE",
+               "INVALID_DATE_RANGE",
+               "Invalid TAKE-DATE range."
+            );
+      
+            g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
+            return;
+         }
+      
+         if(RequestedSendNextCount <= 0)
+         {
+            g_eController.FailStep(
+               "VALIDATE_TAKE_DATE",
+               "INVALID_COUNT",
+               "SEND-NEXT count must be greater than zero."
+            );
+      
+            g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
+            return;
+         }
+      
+         g_eController.CompleteStep("VALIDATE_TAKE_DATE");
+      
+      
+         // STEP 2: Build historical candles
+         g_eController.BeginStep("BUILD_HISTORICAL_CANDLES");
+      
+         if(!BuildCandleSeries(true, startTime, endTime))
+         {
+            g_eController.FailStep(
+               "BUILD_HISTORICAL_CANDLES",
+               "BUILD_FAILED",
+               "Historical candle construction failed."
+            );
+      
+            g_eController.FailOperation("HISTORICAL_CANDLE_BUILD_FAILED");
+            return;
+         }
+      
+         g_eController.CompleteStep("BUILD_HISTORICAL_CANDLES");
+      
+      
+         // STEP 3: Send H1 candles
+         g_eController.BeginStep("SEND_H1_CANDLES");
+      
+         if(!GoSend("h1Candles", Create))
+         {
+            g_eController.FailStep(
+               "SEND_H1_CANDLES",
+               "GATEWAY_SEND_FAILED",
+               "H1 candle request failed."
+            );
+      
+            g_eController.FailOperation("H1_SEND_FAILED");
+            return;
+         }
+      
+         string requestId = Gateway.GetLastCompletedRequestId();
+      
+         if(requestId != "")
+            g_eController.AssociateRequestId("SEND_H1_CANDLES", requestId);
+      
+         g_eController.CompleteStep("SEND_H1_CANDLES");
+      
+      
+         // STEP 4: Send H6 candles, if available
+         if(h6Candles != "")
+         {
+            g_eController.BeginStep("SEND_H6_CANDLES");
+      
+            if(!GoSend("h6Candles", Create))
+            {
+               g_eController.FailStep(
+                  "SEND_H6_CANDLES",
+                  "GATEWAY_SEND_FAILED",
+                  "H6 candle request failed."
+               );
+      
+               g_eController.FailOperation("H6_SEND_FAILED");
+               return;
+            }
+      
+            requestId = Gateway.GetLastCompletedRequestId();
+      
+            if(requestId != "")
+               g_eController.AssociateRequestId("SEND_H6_CANDLES", requestId);
+      
+            g_eController.CompleteStep("SEND_H6_CANDLES");
+         }
+      
+      
+         // STEP 5: Build SmallBoxes
+         g_eController.BeginStep("BUILD_SMALL_BOXES");
+      
+         SmallBoxRecord boxRecords[];
+      
+         if(!BuildSmallBoxRecords(
+            true,
+            startTime,
+            endTime,
+            boxRecords
+         ))
+         {
+            g_eController.FailStep(
+               "BUILD_SMALL_BOXES",
+               "BUILD_FAILED",
+               "SmallBox construction failed."
+            );
+      
+            g_eController.FailOperation("SMALLBOX_BUILD_FAILED");
+            return;
+         }
+      
+         g_eController.CompleteStep("BUILD_SMALL_BOXES");
+      
+      
+         // STEP 6: Send SmallBoxes
+         g_eController.BeginStep("SEND_SMALL_BOXES");
+      
+         if(!SendSmallBoxRecords(boxRecords, Create))
+         {
+            g_eController.FailStep(
+               "SEND_SMALL_BOXES",
+               "GATEWAY_SEND_FAILED",
+               "SmallBox request failed."
+            );
+      
+            g_eController.FailOperation("SMALLBOX_SEND_FAILED");
+            return;
+         }
+      
+         requestId = Gateway.GetLastCompletedRequestId();
+      
+         if(requestId != "")
+            g_eController.AssociateRequestId("SEND_SMALL_BOXES", requestId);
+      
+         g_eController.CompleteStep("SEND_SMALL_BOXES");
+      
+      
+         // Initial dataset is ready.
+         LastCandle = BuiltLastCandle;
+         
+         SimulationPhase = true;
+         
+         SetSimulationState(
+            SIM_INITIAL_DEBATE,
+            "TAKE-DATE completed; initial dataset is ready."
+         );
+         
+         // Find the next available H1 candle from market history.
+         datetime nextCandleTime = 0;
+         
+         MqlRates nextRates[];
+         ArraySetAsSeries(nextRates, true);
+         
+         int nextCopied = CopyRates(
+            _Symbol,
+            PERIOD_H1,
+            LastCandle,
+            LastCandle + (30 * 86400),
+            nextRates
+         );
+         
+         if(nextCopied > 0)
+         {
+            for(int i = nextCopied - 1; i >= 0; i--)
+            {
+               if(nextRates[i].time >= LastCandle)
+               {
+                  nextCandleTime = nextRates[i].time;
+                  break;
+               }
+            }
+         }
+         
+         string nextCandleText = "NOT_FOUND";
+         
+         if(nextCandleTime > 0)
+         {
+            nextCandleText = TimeToString(
+               nextCandleTime,
+               TIME_DATE | TIME_MINUTES
+            );
+         }
+         
+         // Report successful processing and the next available candle.
+         m_log.Simulation(
+            "TAKE_DATE_PROCESSED"
+            " | LastSentCandleClose=" +
+            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+            " | NextAvailableH1Candle=" + nextCandleText
+         );
+         
+         processed = true;
+
+
+      }
+
+
+
+      else if(operation == "SEND-NEXT")
+      {
+         if(LastCandle <= 0)
+         {
+            Print("[MT5-RESEND] LastCandle is not initialized.");
+            return;
+         }
+   
+   
+         if(!BuildCandleSeries(false, LastCandle, 0))
+         {
+            Print("[MT5-RESEND] Next candle construction failed.");
+            return;
+         }
+      
+         processed = GoSend("h1Candles", Append);
+      
+         if(processed && h6Candles != "")
+            processed = GoSend("h6Candles", Append);
+      
+         if(processed)
+         {
+            SmallBoxRecord boxRecords[];
+   
+            if(!BuildSmallBoxRecords(
+               false,
+               0,
+               BuiltLastCandle,
+               boxRecords
+            ))
+            {
+               processed = false;
+            }
+            else if(!SendSmallBoxRecords(boxRecords, Append))
+            {
+               processed = false;
+            }
+         }
+         if(processed)
+            LastCandle = BuiltLastCandle;
+         
+         
+      }
+      else
+      {
+         Print("[MT5-RESEND] Unknown operation: ", operation);
+         return;
+      }
+   
+      if(processed)
+      {
+         Print("[MT5-RESEND] Operation completed: ", operation);
+      }
+      else
+      {
+         Print("[MT5-RESEND] Operation failed; command remains pending.");
+      }
+   }
+}
+
+
+
+int GetHassanHistoryBars()
+{
+   int shift = iBarShift(
+      _Symbol,
+      PERIOD_H1,
+      HassanBoxStart,
+      false
+   );
+
+   if(shift < 0)
+   {
+      Print("[HA-BOX] Cannot locate January 2023 in H1 history.");
+      return 0;
+   }
+
+   return shift + 1;
+}
+
+
+//+------------------------------------------------------------------+
+//| Draw Hassan Small Boxes                                          |
+//+------------------------------------------------------------------+
+void DrawHassanSmallBoxes()
+{
+   // Remove previous Hassan boxes
+   for(int i = ObjectsTotal(0) - 1; i >= 0; i--)
+   {
+      string name = ObjectName(0, i);
+
+      if(StringFind(name, "HA_SMALLBOX_") == 0)
+         ObjectDelete(0, name);
+   }
+
+   int count = m_fractal.SmallBoxCount();
+   Print("[HA-BOX-DRAW] SmallBoxCount=", count);
+
+   for(int i = 0; i < count; i++)
+   {
+      FlatZone box;
+
+      if(!m_fractal.GetSmallBox(i, box))
+         continue;
+
+      if(box.endTime < HassanBoxStart)
+         continue;
+
+      datetime drawStart = box.startTime;
+
+      if(drawStart < HassanBoxStart)
+         drawStart = HassanBoxStart;
+
+      string name = "HA_SMALLBOX_" + IntegerToString(i);
+
+      if(!ObjectCreate(
+         0,
+         name,
+         OBJ_RECTANGLE,
+         0,
+         drawStart,
+         box.highPrice,
+         box.endTime,
+         box.lowPrice
+      ))
+         continue;
+
+      ObjectSetInteger(0, name, OBJPROP_COLOR, clrIvory);
+      ObjectSetInteger(0, name, OBJPROP_STYLE, STYLE_SOLID);
+      ObjectSetInteger(0, name, OBJPROP_WIDTH, 2);
+      ObjectSetInteger(0, name, OBJPROP_FILL, false);
+      ObjectSetInteger(0, name, OBJPROP_BACK, true);
+
+      ObjectSetString(
+         0,
+         name,
+         OBJPROP_TOOLTIP,
+         "Hassan Small Box\n" +
+         "High: " + DoubleToString(box.highPrice, _Digits) + "\n" +
+         "Low: " + DoubleToString(box.lowPrice, _Digits) + "\n" +
+         "Start: " + TimeToString(box.startTime, TIME_DATE|TIME_MINUTES) + "\n" +
+         "End: " + TimeToString(box.endTime, TIME_DATE|TIME_MINUTES)
+      );
+   }
+
+   ChartRedraw(0);
+}
+
+
+
+
+//+------------------------------------------------------------------+
+//| Build Records for Small Boxes                                    |
+//+------------------------------------------------------------------+
+
+bool BuildSmallBoxRecords(
+   const bool takeDate,
+   const datetime rangeStart,
+   const datetime rangeEnd,
+   SmallBoxRecord &records[]
+)
+{
+   ArrayResize(records, 0);
+
+   int count = m_fractal.SmallBoxCount();
+   int mergedCount = 0;
+
+   int rangeStartShift = -1;
+   int rangeEndShift = -1;
+
+   // Convert range end time to shift for both TAKE-DATE and SEND-NEXT.
+   rangeEndShift = iBarShift(
+      _Symbol,
+      PERIOD_H1,
+      rangeEnd,
+      false
+   );
+
+   if(rangeEndShift < 0)
+      return false;
+
+   // Convert range start time only for TAKE-DATE.
+   if(takeDate)
+   {
+      rangeStartShift = iBarShift(
+         _Symbol,
+         PERIOD_H1,
+         rangeStart,
+         false
+      );
+
+      if(rangeStartShift < 0)
+         return false;
+   }
+
+   for(int i = count - 1; i >= 0; i--)
+   {
+      FlatZone box;
+
+      if(!m_fractal.GetSmallBox(i, box))
+         continue;
+
+      int shift = iBarShift(
+         _Symbol,
+         PERIOD_H1,
+         box.endTime,
+         false
+      );
+
+      if(shift < 3)
+         continue;
+
+      // TAKE-DATE: select boxes by their maturity shift.
+      if(takeDate)
+      {
+         if(shift < rangeEndShift + 3 || shift > rangeStartShift)
+            continue;
+      }
+      // SEND-NEXT: only boxes reaching readiness now.
+      else
+      {
+         if(shift != rangeEndShift + 3)
+            continue;
+      }
+
+      // Merge boxes with the same EndTime.
+      int found = -1;
+
+      for(int j = 0; j < mergedCount; j++)
+      {
+         if(records[j].endTime == box.endTime)
+         {
+            found = j;
+            break;
+         }
+      }
+
+      if(found >= 0)
+      {
+         if(box.startTime < records[found].startTime)
+            records[found].startTime = box.startTime;
+
+         if(box.highPrice > records[found].highPrice)
+            records[found].highPrice = box.highPrice;
+
+         if(box.lowPrice < records[found].lowPrice)
+            records[found].lowPrice = box.lowPrice;
+      }
+      else
+      {
+         int newSize = ArrayResize(records, mergedCount + 1);
+
+         if(newSize != mergedCount + 1)
+            return false;
+
+         records[mergedCount].startTime = box.startTime;
+         records[mergedCount].endTime = box.endTime;
+         records[mergedCount].highPrice = box.highPrice;
+         records[mergedCount].lowPrice = box.lowPrice;
+
+         mergedCount++;
+      }
+   }
+
+   PrintFormat(
+      "[HA-BOX-BUILD] Found=%d | Merged=%d | TAKE-DATE=%s",
+      count,
+      mergedCount,
+      takeDate ? "true" : "false"
+   );
+
+   return true;
+}
+
+
+//+------------------------------------------------------------------+
+//| Send Records of Small Boxes                                    |
+//+------------------------------------------------------------------+
+
+bool SendSmallBoxRecords(
+   const SmallBoxRecord &records[],
+   const ENUM_CANDLE_SEND_MODE mode
+)
+{
+   int count = ArraySize(records);
+
+   // No data to append.
+   if(mode == Append && count == 0)
+   {
+      Print("[HA-BOX-SEND] No new boxes to append.");
+      return true;
+   }
+
+   string data = "{";
+   data += "\"command\":\"CHART-INIT\",";
+   data += "\"operations\":[";
+
+   // Create mode: recreate SmallBoxes table and its unique index.
+   if(mode == Create)
+   {
+      data += "{";
+      data += "\"command\":\"MAKE\",";
+      data += "\"table\":\"SmallBoxes\",";
+
+      data += "\"columns\":" + schema.SMALL_BOXES_COLUMNS + ",";
+      data += "\"unique\":" + schema.SMALL_BOXES_UNIQUE;
+
+      data += "}";
+
+      if(count > 0)
+         data += ",";
+   }
+
+   // Insert records.
+   if(count > 0)
+   {
+      data += "{";
+      data += "\"command\":\"";
+      data += (mode == Create ? "INSR" : "INSR-IGNORE");
+      data += "\",";
+      data += "\"table\":\"SmallBoxes\",";
+      data += "\"records\":[";
+
+      for(int i = 0; i < count; i++)
+      {
+         if(i > 0)
+            data += ",";
+
+         data += "{";
+
+         data += "\"StartTime\":\"";
+         data += TimeToString(
+            records[i].startTime,
+            TIME_DATE | TIME_MINUTES
+         );
+         data += "\",";
+
+         data += "\"EndTime\":\"";
+         data += TimeToString(
+            records[i].endTime,
+            TIME_DATE | TIME_MINUTES
+         );
+         data += "\",";
+
+         data += "\"High\":";
+         data += DoubleToString(records[i].highPrice, _Digits);
+         data += ",";
+
+         data += "\"Low\":";
+         data += DoubleToString(records[i].lowPrice, _Digits);
+
+         data += "}";
+      }
+
+      data += "]";
+      data += "}";
+   }
+
+   data += "]";
+   data += "}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[HA-BOX-SEND] Gateway request failed.");
+      return false;
+   }
+
+   PrintFormat(
+      "[HA-BOX-SEND] Completed | Mode=%s | Records=%d",
+      mode == Create ? "CREATE" : "APPEND",
+      count
+   );
+
+   return true;
+}
+
+
+
+//+------------------------------------------------------------------+
+//| Cleanup Hassan Small Boxes                                       |
+//+------------------------------------------------------------------+
+void CleanupHassanSmallBoxes()
+{
+   for(int i = ObjectsTotal(0) - 1; i >= 0; i--)
+   {
+      string name = ObjectName(0, i);
+
+      if(StringFind(name, "HA_SMALLBOX_") == 0)
+         ObjectDelete(0, name);
+   }
+}
+
+
+
+int OnInit()
+{
+
+
+  
+   
+   //Print(MADS.GetHumanInterventionJSON() );
+   //Print(MADS.GetDebateKnowledgeJSON() );
+   ////////////////////////////////
+   //
+   // Init for MAs and Fractals
+   //
+   ////////////////////////////////
+
+   if(!g_ma_h1.Init(7, 14, PERIOD_H1))
+   {
+      Print("[INIT] H1 MA initialization failed.");
+      return INIT_FAILED;
+   }
+   
+   if(!g_ma_h6.Init(42, 84, PERIOD_H6))
+   {
+      Print("[INIT] H6 MA initialization failed.");
+      return INIT_FAILED;
+   }
+   
+      
+   m_stc.Init();
+   
+   int historyBars = GetHassanHistoryBars();
+   
+   if(historyBars <= 0)
+      return INIT_FAILED;
+   
+   m_stc.Update(historyBars);
+   
+   g_ma_h1.Update(historyBars);
+   g_ma_h6.Update(10000);
+   
+   m_fractal.Set(m_stc,g_ma_h1);
+   m_fractal.Build(historyBars);
+
+   PrintFormat(
+      "[HA-BOX-INIT] bars=%d | shift=%d | boxes=%d | first=%s | last=%s",
+      Bars(_Symbol, PERIOD_H1),
+      iBarShift(_Symbol, PERIOD_H1, HassanBoxStart, false),
+      m_fractal.SmallBoxCount(),
+      TimeToString(iTime(_Symbol, PERIOD_H1, Bars(_Symbol, PERIOD_H1)-1), TIME_DATE),
+      TimeToString(iTime(_Symbol, PERIOD_H1, 0), TIME_DATE)
+   );
+
+   
+   H1_river.Set(g_ma_h1);
+   H6_river.Set(g_ma_h6);
+
+   DrawHassanSmallBoxes();
+   HassanLastBoxBar = iTime(_Symbol, PERIOD_H1, 0);
+
+
+
+
+
+
+
+   if(!Gateway.Initialize(InpGatewayClientId, InpGatewayFolderName))
+   {
+      Print("[GATEWAY] Initialization failed.");
+      return INIT_FAILED;
+   }
+
+   if(!EventSetTimer(5))
+   {
+      Print("[TIMER] Initialization failed.");
+      return INIT_FAILED;
+   }
+   CurrentTimerInterval = 5;
+
+   m_log.SetGateway(Gateway);
+
+   Print("Hello again, Farshad!");
+
+   if(!m_log.Initialize())
+   {
+      Print("[LOGGER] Initialization failed.");
+      return INIT_FAILED;
+   }
+
+   
+   m_log.General("HassanAgha initialized | Symbol=" + _Symbol);
+   
+   m_log.Simulation(
+      "SIMULATION LOGGER READY | InitialState=" +
+      SimulationStateText(SimulationState)
+   );
+   
+   m_log.Infrastructure("Gateway and logger initialized.");
+
+
+   Print("[INIT] HassanAgha started.");
+
+
+   
+   if(!g_eController.Initialize("LLM-LQ/" + InpGatewayFolderName))
+   {
+      Print("ExecutionController initialization failed");
+      return INIT_FAILED;
+   }
+   
+  
+
+
+
+
+   return INIT_SUCCEEDED;
+}
+   
+bool BoxFirst = true ;
+
+void OnTick()
+{
+   datetime currentBar = iTime(_Symbol, PERIOD_H1, 0);
+
+   if(currentBar <= 0 || currentBar == HassanLastBoxBar)
+      return;
+
+   
+   HassanLastBoxBar = currentBar;
+   
+   if(BoxFirst){
+   
+      int historyBars = GetHassanHistoryBars();
+      if(historyBars <= 0)
+         return;
+   
+      g_ma_h1.Update(historyBars);
+      m_stc.Update(historyBars);
+      m_fractal.Build(historyBars);
+      DrawHassanSmallBoxes();
+      BoxFirst = false ;
+   }
+}
+
+
+
+  
+
+//+------------------------------------------------------------------+
+
+
+//+------------------------------------------------------------------+
+//| Direction to text                                                 |
+//+------------------------------------------------------------------+
+string DirectionText(const int direction)
+{
+   if(direction == 1)
+      return "UP";
+
+   if(direction == -1)
+      return "DOWN";
+
+   return "UNKNOWN";
+}
+
+
+//+------------------------------------------------------------------+
+//| Build one candle JSON object                                     |
+//+------------------------------------------------------------------+
+string BuildCandleObject(
+   const MqlRates &bar,
+   const double riverCenter,
+   const double riverWidth,
+   const int direction
+)
+{
+   string timeStr = TimeToString(
+      bar.time,
+      TIME_DATE | TIME_MINUTES
+   );
+
+   string data = "{";
+
+   data += "\"symbol\":\"" + _Symbol + "\",";
+   data += "\"time\":\"" + timeStr + "\",";
+   data += "\"open\":" + DoubleToString(bar.open, _Digits) + ",";
+   data += "\"high\":" + DoubleToString(bar.high, _Digits) + ",";
+   data += "\"low\":" + DoubleToString(bar.low, _Digits) + ",";
+   data += "\"close\":" + DoubleToString(bar.close, _Digits) + ",";
+
+   data += "\"tick_volume\":" + IntegerToString((long)bar.tick_volume) + ",";
+   data += "\"spread_points\":" + IntegerToString(bar.spread) + ",";
+
+   data += "\"river_center\":" + DoubleToString(riverCenter, _Digits) + ",";
+   data += "\"river_width_pips\":" + DoubleToString(riverWidth, 2) + ",";
+
+   data += "\"MABIF\":\"" + DirectionText(direction) + "\"";
+
+   data += "}";
+
+   return data;
+}
+
+bool GoSend(
+   const string arrayName,
+   const ENUM_CANDLE_SEND_MODE mode
+)
+{
+   string records = "";
+
+   if(arrayName == "h1Candles")
+      records = h1Candles;
+   else if(arrayName == "h6Candles")
+      records = h6Candles;
+   else
+   {
+      Print("[GATEWAY] Unknown candle array: ", arrayName);
+      return false;
+   }
+
+   if(records == "")
+   {
+      Print("[GATEWAY] No candle data in ", arrayName);
+      return false;
+   }
+
+   string data = "{";
+
+   data += "\"command\":\"CHART-INIT\",";
+   data += "\"operations\":[";
+
+   // MAKE - only when creating a new table
+   if(mode == Create)
+   {
+      data += "{";
+      data += "\"command\":\"MAKE\",";
+      data += "\"table\":\"" + arrayName + "\",";
+
+      data += "\"columns\":";
+      if(arrayName == "h1Candles")
+         data += schema.H1_CANDLES_COLUMNS;
+      else
+         data += schema.H6_CANDLES_COLUMNS;
+      
+      data += ",\"unique\":";
+      if(arrayName == "h1Candles")
+         data += schema.H1_CANDLES_UNIQUE;
+      else
+         data += schema.H6_CANDLES_UNIQUE;
+      
+      data += "},";
+
+   }
+
+   
+   // INSR-IGNORE: Skip duplicate candles and continue.
+   data += "{";
+   data += "\"command\":\"INSR-IGNORE\",";
+   data += "\"table\":\"" + arrayName + "\",";
+   data += "\"records\":[" + records + "]";
+   data += "}";
+
+   data += "]";
+   data += "}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      Print("[GATEWAY] Request execution did not complete.");
+      return false;
+   }
+
+   Print("[GATEWAY] Request execution completed: ", arrayName);
+
+   return true;
+}
+
+long GetLatestOpinionId()
+{
+   string data = "{";
+
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[\"id\"]";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      m_log.Infrastructure("Opinions ID request failed.");
+      return -1;
+   }
+
+   CJAVal response_1;
+
+   if(!Gateway.ReadLastResponse(response_1))
+   {
+      m_log.Infrastructure("Cannot read Opinions ID response.");
+      return -1;
+   }
+
+   CJAVal records =
+      response_1["payload"]["operation"]["result"]["records"];
+
+   long maxId = 0;
+
+   for(int i = 0; i < records.Size(); i++)
+   {
+      long id = records[i]["id"].ToInt();
+
+      if(id > maxId)
+         maxId = id;
+   }
+
+   return maxId;
+}
+
+bool HasOpinionForLastCandle()
+{
+   CJAVal candleResponse;
+
+   if(!Gateway.ReadLastResponse(candleResponse))
+   {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=CANDLE_RESPONSE_UNREADABLE"
+      );
+      return false;
+   }
+
+   CJAVal candles =
+      candleResponse["payload"]["operation"]["result"]["records"];
+
+   if(candles.Size() == 0)
+   {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=NO_CANDLE_RECORD"
+      );
+      return false;
+   }
+
+   string candleId = candles[0]["id"].ToStr();
+
+   if(candleId == "")
+   {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=EMPTY_CANDLE_ID"
+      );
+      return false;
+   }
+
+   // Query Opinions
+   string data = "{";
+   data += "\"command\":\"SQL-DIRECT\",";
+   data += "\"operation\":{";
+   data += "\"command\":\"SELA\",";
+   data += "\"table\":\"Opinions\",";
+   data += "\"columns\":[";
+   data += "\"id\",";
+   data += "\"symbol\",";
+   data += "\"timeframe\",";
+   data += "\"candle_reference\",";
+   data += "\"opinion\"";
+   data += "],";
+   data += "\"limit\":20";
+   data += "}}";
+
+   if(!Gateway.ExecuteRequest(data))
+   {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=OPINION_QUERY_FAILED"
+      );
+      return false;
+   }
+
+   CJAVal opinionResponse;
+
+   if(!Gateway.ReadLastResponse(opinionResponse))
+   {
+      m_log.Simulation(
+         "OPINION_REJECTED | Reason=OPINION_RESPONSE_UNREADABLE"
+      );
+      return false;
+   }
+
+   CJAVal opinions =
+      opinionResponse["payload"]["operation"]["result"]["records"];
+
+   int recordCount = opinions.Size();
+
+   for(int i = 0; i < recordCount; i++)
+   {
+      string opinionId =
+         opinions[i]["id"].ToStr();
+
+      string symbol =
+         opinions[i]["symbol"].ToStr();
+
+      string timeframe =
+         opinions[i]["timeframe"].ToStr();
+
+      string reference =
+         opinions[i]["candle_reference"].ToStr();
+
+      string opinion =
+         opinions[i]["opinion"].ToStr();
+
+      if(symbol != _Symbol)
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=SYMBOL_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + symbol +
+            " | Expected=" + _Symbol
+         );
+         continue;
+      }
+
+      if(timeframe != "H1")
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=TIMEFRAME_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + timeframe +
+            " | Expected=H1"
+         );
+         continue;
+      }
+
+      if(reference != candleId)
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=CANDLE_MISMATCH"
+            " | OpinionID=" + opinionId +
+            " | Found=" + reference +
+            " | Expected=" + candleId
+         );
+         continue;
+      }
+
+      if(opinion == "")
+      {
+         m_log.Simulation(
+            "OPINION_SKIPPED | Reason=EMPTY_OPINION"
+            " | OpinionID=" + opinionId
+         );
+         continue;
+      }
+
+      m_log.Simulation(
+         "OPINION_CONFIRMED | OpinionID=" + opinionId +
+         " | CandleID=" + candleId +
+         " | Symbol=" + _Symbol +
+         " | Timeframe=H1"
+      );
+
+      return true;
+   }
+
+   m_log.Simulation(
+      "OPINION_REJECTED | Reason=NO_MATCHING_OPINION"
+      " | CandleID=" + candleId +
+      " | Records=" + IntegerToString(recordCount)
+   );
+
+   return false;
+}
+
+
+bool ProcessSimulationSendNext()
+{
+
+   m_log.Simulation(
+      "SEND_NEXT_BEGIN | PreviousLastCandle=" +
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+      " | RemainingBefore=" +
+      IntegerToString(RequestedSendNextCount)
+   );
+
+
+   if(LastCandle <= 0)
+   {
+      m_log.Simulation("SEND_NEXT_FAILED | LastCandle is not initialized.");
+      return false;
+   }
+
+   // ساخت کندل H1 بعدی
+   if(!BuildCandleSeries(false, LastCandle, 0))
+   {
+      m_log.Simulation("SEND_NEXT_FAILED | Next candle construction failed.");
+      return false;
+   }
+
+   // ارسال کندل H1
+   if(!GoSend("h1Candles", Append))
+   {
+      m_log.Simulation("SEND_NEXT_FAILED | H1 candle append failed.");
+      return false;
+   }
+
+   // ارسال کندل H6 در صورت وجود
+   if(h6Candles != "")
+   {
+      if(!GoSend("h6Candles", Append))
+      {
+         m_log.Simulation("SEND_NEXT_FAILED | H6 candle append failed.");
+         return false;
+      }
+   }
+
+   // ساخت و ارسال SmallBoxهای جدید
+   SmallBoxRecord boxRecords[];
+
+   if(!BuildSmallBoxRecords(
+      false,
+      0,
+      BuiltLastCandle,
+      boxRecords
+   ))
+   {
+      m_log.Simulation("SEND_NEXT_FAILED | SmallBox construction failed.");
+      return false;
+   }
+
+   if(!SendSmallBoxRecords(boxRecords, Append))
+   {
+      m_log.Simulation("SEND_NEXT_FAILED | SmallBox append failed.");
+      return false;
+   }
+
+   // فقط پس از موفقیت تمام ارسال‌ها، LastCandle جلو می‌رود.
+   LastCandle = BuiltLastCandle;
+
+   m_log.Simulation(
+      "SEND_NEXT_COMPLETED | NewLastCandle=" +
+      TimeToString(LastCandle, TIME_DATE | TIME_MINUTES) +
+      " | H1Payload=" + (h1Candles != "" ? "YES" : "NO") +
+      " | H6Payload=" + (h6Candles != "" ? "YES" : "NO")
+   );
+
+   return true;
+}
+
+void Simulation()
+{
+   if(!SimulationPhase)
+      return;
+
+   switch(SimulationState)
+   {
+      // حالت اولیه
+      case SIM_IDLE:
+         return;
+
+
+      // اجرای مناظره اولیه
+      // اجرای مناظره اولیه
+      case SIM_INITIAL_DEBATE:
+      {
+         m_log.Simulation("Starting initial debate.");
+
+         // Baseline فقط یک بار برای این مناظره خوانده می‌شود.
+         if(!OpinionBaselineCaptured)
+         {
+            OpinionMaxIdBefore = GetLatestOpinionId();
+
+            if(OpinionMaxIdBefore < 0)
+            {
+               m_log.Simulation(
+                  "Initial debate not started. Baseline MAX(id) read failed."
+               );
+               return;
+            }
+
+            OpinionBaselineCaptured = true;
+
+            m_log.Simulation(
+               "Baseline captured: OpinionMaxId=" +
+               IntegerToString(OpinionMaxIdBefore)
+            );
+         }
+
+         if(!InitializeLLMDebate())
+         {
+            m_log.Simulation(
+               "Initial debate request not completed. Waiting for request."
+            );
+            return;
+         }
+
+         SetSimulationState(
+            SIM_WAIT_INITIAL_OPINION,
+            "Initial debate request completed."
+         );
+
+         m_log.Simulation(
+            "Initial debate request completed. Waiting for initial Opinion."
+         );
+
+         return;
+      }
+
+
+      // انتظار برای Opinion اولیه
+      case SIM_WAIT_INITIAL_OPINION:
+      {
+         long currentMaxId = GetLatestOpinionId();
+
+         if(currentMaxId < 0)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_MAXID_READ_FAILED"
+            );
+            return;
+         }
+
+         if(currentMaxId <= OpinionMaxIdBefore)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=INITIAL_OPINION_PENDING"
+            );
+            return;
+         }
+
+         m_log.Simulation(
+            "OPINION_CONFIRMED | PreviousMaxId=" +
+            IntegerToString(OpinionMaxIdBefore) +
+            " | CurrentMaxId=" +
+            IntegerToString(currentMaxId)
+         );
+
+         // Baseline مناظره اولیه تمام شد.
+         // برای مناظره بعدی باید دوباره خوانده شود.
+         OpinionBaselineCaptured = false;
+
+         SetSimulationState(
+            SIM_SEND_NEXT,
+            "Initial Opinion confirmed."
+         );
+
+         m_log.Simulation(
+            "Initial Opinion confirmed | Remaining SEND-NEXT=" +
+            IntegerToString(RequestedSendNextCount)
+         );
+
+         return;
+      }
+
+
+      // ارسال کندل بعدی
+      case SIM_SEND_NEXT:
+      {
+         if(RequestedSendNextCount <= 0)
+         {
+            SetSimulationState(SIM_FINISHED, "Requested SEND-NEXT count reached zero.");
+            return;
+         }
+
+         if(!ProcessSimulationSendNext())
+            return;
+
+         SetSimulationState(SIM_START_DEBATE, "Next candle appended.");
+
+         return;
+      }
+
+
+        // شروع مناظره کندل جاری
+         case SIM_START_DEBATE:
+         {
+            m_log.Simulation(
+               "Starting debate for candle " +
+               TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+            );
+   
+            // ثبت baseline فقط یک بار برای این مناظره
+            if(!OpinionBaselineCaptured)
+            {
+               OpinionMaxIdBefore = GetLatestOpinionId();
+   
+               if(OpinionMaxIdBefore < 0)
+               {
+                  m_log.Simulation(
+                     "Debate not started. Baseline MAX(id) read failed."
+                  );
+                  return;
+               }
+   
+               OpinionBaselineCaptured = true;
+   
+               m_log.Simulation(
+                  "Baseline captured: OpinionMaxId=" +
+                  IntegerToString(OpinionMaxIdBefore)
+               );
+            }
+   
+            if(!InitializeLLMDebate())
+            {
+               m_log.Simulation(
+                  "Debate request not completed. Waiting for request."
+               );
+               return;
+            }
+   
+            SetSimulationState(
+               SIM_WAIT_OPINION,
+               "Debate request completed."
+            );
+   
+            m_log.Simulation(
+               "Debate request completed. Waiting for Opinion."
+            );
+   
+            return;
+         }
+
+
+      // انتظار برای Opinion کندل جاری
+      case SIM_WAIT_OPINION:
+      {
+         long currentMaxId = GetLatestOpinionId();
+
+         if(currentMaxId < 0)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_MAXID_READ_FAILED"
+            );
+            return;
+         }
+
+         if(currentMaxId <= OpinionMaxIdBefore)
+         {
+            m_log.Simulation(
+               "TIMER_BYPASS | Reason=OPINION_PENDING"
+            );
+            return;
+         }
+
+         m_log.Simulation(
+            "OPINION_CONFIRMED | PreviousMaxId=" +
+            IntegerToString(OpinionMaxIdBefore) +
+            " | CurrentMaxId=" +
+            IntegerToString(currentMaxId)
+         );
+
+         // مناظره فعلی تمام شد.
+         // Baseline برای چرخه بعدی باید دوباره خوانده شود.
+         OpinionBaselineCaptured = false;
+
+         // فقط بعد از دریافت Opinion شمارنده کم می‌شود.
+         RequestedSendNextCount--;
+
+         m_log.Simulation(
+            "Opinion confirmed | Remaining SEND-NEXT=" +
+            IntegerToString(RequestedSendNextCount)
+         );
+
+         if(RequestedSendNextCount <= 0)
+         {
+            SetSimulationState(
+               SIM_FINISHED,
+               "Requested SEND-NEXT count reached zero."
+            );
+         }
+         else
+         {
+            SetSimulationState(
+               SIM_SEND_NEXT,
+               "New Opinion received."
+            );
+         }
+
+         return;
+      }
+
+
+      // پایان شبیه‌سازی
+      case SIM_FINISHED:
+      {
+         m_log.Simulation("Historical simulation finished.");
+      
+         SimulationPhase = false;
+      
+         if(!g_eController.CompleteOperation())
+            Print("[EXECUTION] Could not complete simulation operation.");
+      
+         return;
+      }
+   }
+}
