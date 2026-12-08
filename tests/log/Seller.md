@@ -18,7 +18,8 @@ The BUYER fixated on the *consolidation* (SmallBox ID 5) as a reversal setup. I 
 
 ## 3. Final Selling Decision
 
-**I confirm a selling bias.** The structural resistance at **1.08612** (Upper boundary of SmallBox ID 5) is the key point of focus.*   **Selling Entry Signal:** A confirmed rejection (e.g., a bearish H1 candle closing below 1.08517 after reaching near 1.08612).
+**I confirm a selling bias.** The structural resistance at **1.08612** (Upper boundary of SmallBox ID 5) is the key point of focus.
+*   **Selling Entry Signal:** A confirmed rejection (e.g., a bearish H1 candle closing below 1.08517 after reaching near 1.08612).
 *   **Target:** The lower boundary of the SmallBox, **1.08392**, offers a clear, defined short-term profit target, supported by the bearish MABIF.
 *   **Action:** **SELL** on failure to sustain above the upper boundary of the established consolidation.
 
