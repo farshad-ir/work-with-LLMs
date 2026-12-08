@@ -12,7 +12,9 @@ The retrieval of 30 recent H1 candles confirms and strengthens my initial bearis
 | **River Width** | Compression visible (20.6 $\\rightarrow$ 8.0), indicating indecision, **not reversal**. | Compression often precedes a decisive breakout in the dominant direction (DOWN). |
 | **Historical Context (H6)** | H6 candles (ID 8-11) show strong **UP** momentum, but this momentum has clearly failed against the more recent H1 bearish dominance. | Current H1 action has overridden the longer-term H6 bias. |
 
-## 2. Rebuttal Summary\n\nThe BUYER fixated on the *consolidation* (SmallBox ID 5) as a reversal setup. I argue that when the dominant directional indicator (**MABIF = DOWN**) is persistently bearish within that consolidation, the structure suggests **downward rejection** from the high, not a bounce to the low. The recent price weakness at the upper edge of the box is a **selling opportunity**, not a buying trigger.
+## 2. Rebuttal Summary
+
+The BUYER fixated on the *consolidation* (SmallBox ID 5) as a reversal setup. I argue that when the dominant directional indicator (**MABIF = DOWN**) is persistently bearish within that consolidation, the structure suggests **downward rejection** from the high, not a bounce to the low. The recent price weakness at the upper edge of the box is a **selling opportunity**, not a buying trigger.
 
 ## 3. Final Selling Decision
 
