@@ -1230,6 +1230,10 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                         "Tool arguments must be a JSON object."
                     )
 
+            
+            except MADSExecutionError:
+                raise
+                
             except Exception as exc:
                 error_result = {
                     "success": False,
