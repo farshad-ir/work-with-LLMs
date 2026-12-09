@@ -608,7 +608,7 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
     success = True
 
     if command == "CHART-INIT":
-
+        operation_error = None
         for index, operation in enumerate(
             payload["operations"]
         ):
@@ -617,10 +617,19 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
                 break
             execution_id = f"{client_id}:{request_id}:{index}"
 
-            result = execute_command(
-                operation,
-                execution_id=execution_id,
-            )
+            try:
+                result = execute_command(
+                    operation,
+                    execution_id=execution_id,
+                )
+
+            except Exception as exc:
+                success = False
+                operation_error = {
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                }
+                break
 
             operation_results.append({
                 "index": index,
@@ -658,7 +667,11 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
         }
 
         if not success:
-            if (
+            if operation_error:
+                response_payload["error"] = operation_error["error"]
+                response_payload["error_type"] = operation_error["error_type"]
+
+            elif (
                 isinstance(mads_result, dict)
                 and mads_result.get("error")
             ):
@@ -666,6 +679,7 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
                 response_payload["error_type"] = (
                     mads_result.get("error_type", "MADSExecutionError")
                 )
+
             else:
                 response_payload["error"] = (
                     "CHART-INIT or MADS execution failed."
