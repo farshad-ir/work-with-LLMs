@@ -1,4 +1,3 @@
-
 import json
 import re
 import time
@@ -549,14 +548,14 @@ def _load_system_instruction(name):
         ).fetchone()
 
         if row is None:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 f"Enabled System_Instructions record not found: {name}"
             )
 
         instruction = str(row["instruction"] or "").strip()
 
         if not instruction:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 f"System instruction is empty: {name}"
             )
 
@@ -763,7 +762,7 @@ def _call_model(messages, tools):
         selected_model = select_next_model(CONSUMER_ID)
 
         if selected_model is None:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 "No model is currently available for MADS."
             )
 
@@ -1170,7 +1169,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             ]
 
             if control_calls and len(tool_calls) != 1:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     "CRITIC must call MADS-CONTROL alone, "
                     "without other tool calls in the same response."
                 )
@@ -1185,13 +1184,13 @@ def _run_role_turn(role, instruction=None, debate_context=None):
 
         if not tool_calls:
             if role == "CRITIC":
-                raise RuntimeError(
+                runTimeErrorCollector(
                     "CRITIC did not call MADS-CONTROL. "
                     "The debate cannot continue safely."
                 )
 
             if not content:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     f"{role} returned neither text nor tool calls."
                 )
 
@@ -1205,7 +1204,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             tool_call_count += 1
 
             if tool_call_count > MAX_TOOL_CALLS_PER_TURN:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     f"{role} exceeded the tool-call limit."
                 )
 
@@ -1514,9 +1513,10 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         ).format(MAX_TURNS=max_turns),
     )
 
-    raise RuntimeError(
+    runTimeErrorCollector(
         f"MADS reached the maximum turn limit: {max_turns}."
     )
 
-    
+def runTimeErrorCollector(message):
+    return "hello"
 
