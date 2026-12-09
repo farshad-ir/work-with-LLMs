@@ -640,12 +640,16 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
             else:
                 try:
                     mads_result = run_mads_debate()
+
+
                 except Exception as exc:
                     success = False
                     mads_result = {
                         "success": False,
+                        "error_type": type(exc).__name__,
                         "error": str(exc)[:1000],
                     }
+
 
 
         response_payload = {
@@ -654,9 +658,18 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
         }
 
         if not success:
-            response_payload["error"] = (
-                "CHART-INIT or MADS execution failed."
-            )
+            if (
+                isinstance(mads_result, dict)
+                and mads_result.get("error")
+            ):
+                response_payload["error"] = mads_result["error"]
+                response_payload["error_type"] = (
+                    mads_result.get("error_type", "MADSExecutionError")
+                )
+            else:
+                response_payload["error"] = (
+                    "CHART-INIT or MADS execution failed."
+                )
 
             
     elif command == "SQL-DIRECT":
