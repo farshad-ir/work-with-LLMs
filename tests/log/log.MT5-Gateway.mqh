@@ -62,7 +62,7 @@ private:
    string m_clientId;
    string m_requestId;
    string m_lastRequestId;
-   uchar  m_response[262144];
+   uchar  m_response[1262144];
 
    string m_folderName;
    string m_rootDir;
@@ -87,7 +87,7 @@ private:
    string m_controlFile;
    bool m_mt5ResendPending;
    CJAVal m_cabin_command;
-
+   int anum ;
 
 
 
@@ -891,21 +891,32 @@ private:
    
             if(debateText != "")
             {
+               anum++;
                string debateFile =
-                  m_debatesDir + "/" + requestId + ".json";
+                  m_debatesDir + "/" + requestId +"_"+(anum)+ ".json";
    
                int h = FileOpen(
                   debateFile,
-                  FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
+                  FILE_WRITE | FILE_COMMON | FILE_BIN
                );
-   
+
                if(h != INVALID_HANDLE)
                {
-                  uint written = FileWriteString(h, debateText);
-                  FileClose(h);
+                     uchar data[];
+                     int size = StringToCharArray(
+                        debateText,
+                        data,
+                        0,
+                        WHOLE_ARRAY,
+                        CP_UTF8
+                     );
+                  
+                     if(size > 0)
+                        FileWriteArray(h, data, 0, size - 1);
+                  
+                     FileClose(h);
    
-                  if(written == 0)
-                     Print("[GATEWAY] Debate snapshot write failed.");
+               
                }
                else
                {
@@ -2254,6 +2265,7 @@ public:
       m_commandsFile = m_commandsDir + "/commands.json";
       m_controlFile = m_controlDir + "/control.json";
       m_mt5ResendPending = false;
+      anum = 0 ;
 
       if(!GatewayEnsureFolder("LLM-LQ") ||
          !GatewayEnsureFolder(m_rootDir) ||
@@ -2459,12 +2471,12 @@ public:
 
       if(FileIsExist(receivedFile, FILE_COMMON))
       {
-         CJAVal response;
+         CJAVal respo;
 
-         if(!ReadResponse(requestId, response))
+         if(!ReadResponse(requestId, respo))
             return false;
 
-         status = response["status"].ToStr();
+         status = respo["status"].ToStr();
 
          return true;
       }
@@ -2483,12 +2495,12 @@ public:
             if(!GatewayCopySavedResponseToReceived(requestId))
                return false;
 
-            CJAVal response;
+            CJAVal respo;
 
-            if(!ReadResponse(requestId, response))
+            if(!ReadResponse(requestId, respo))
                return false;
 
-            status = response["status"].ToStr();
+            status = respo["status"].ToStr();
 
             return true;
          }
