@@ -1517,6 +1517,11 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         f"MADS reached the maximum turn limit: {max_turns}."
     )
 
+
+class MADSExecutionError(Exception):
+    pass
+
+
 def runTimeErrorCollector(message):
-    return "hello"
+    raise MADSExecutionError(str(message))
 
