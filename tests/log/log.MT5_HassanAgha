@@ -64,7 +64,7 @@ CMABifurcation mabif_h6;
 
 CJAVal ajson;
 
-uchar response[16384];
+uchar response[1116384];
 
 string h1Candles = "";
 string h6Candles = "";
@@ -653,7 +653,7 @@ void OnTimer()
       currentStep == "INITIAL_DEBATE" ||
       StringFind(currentStep, "START_DEBATE_") == 0;
 
-   int requiredInterval = debateStepRunning ? 120 : 5;
+   int requiredInterval = debateStepRunning ? 15 : 5;
 
    if(CurrentTimerInterval != requiredInterval)
    {
