@@ -919,6 +919,7 @@ def recover_mt5_requests():
 
     return results
 
+
 def get_mt5_response(client_id, request_id):
     if not isinstance(client_id, str) or not client_id.strip():
         raise ValueError("Invalid client_id.")
@@ -944,7 +945,8 @@ def get_mt5_response(client_id, request_id):
         if row is None:
             raise ValueError("Request not found.")
 
-        # گزارش Orchestrator فقط یک بار تحویل داده می‌شود.
+        # تحویل یک‌باره گزارش Orchestrator
+        # وضعیت داخلی ORCHESTRATOR_REPORT حفظ می‌شود.
         if (
             row["status"] == "ORCHESTRATOR_REPORT"
             and row["response_json"]
@@ -954,8 +956,7 @@ def get_mt5_response(client_id, request_id):
             conn.execute(
                 """
                 UPDATE mt5_delivery_requests
-                SET status = 'PROCESSING',
-                    response_id = NULL,
+                SET response_id = NULL,
                     response_json = NULL
                 WHERE client_id = ?
                   AND request_id = ?
@@ -967,7 +968,7 @@ def get_mt5_response(client_id, request_id):
             conn.commit()
             return report
 
-        # پاسخ‌های نهایی همچنان cache می‌شوند.
+        # پاسخ نهایی ذخیره‌شده
         if row["response_json"]:
             response = json.loads(row["response_json"])
             conn.commit()
@@ -982,6 +983,7 @@ def get_mt5_response(client_id, request_id):
     finally:
         conn.close()
 
+    # دریافت آخرین وضعیت Debate برای Snapshot
     debate = _load_debate()
 
     for event in debate:
@@ -1002,6 +1004,7 @@ def get_mt5_response(client_id, request_id):
             "debate": debate,
         },
     }
+
 
 def acknowledge_mt5_response(envelope):
     if not isinstance(envelope, dict):
