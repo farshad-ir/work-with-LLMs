@@ -538,7 +538,7 @@ class MT5Cabin:
 
 
 
-        def build_translate_form(self):
+    def build_translate_form(self):
 
         ttk.Label(
             self.command_fields_frame,
