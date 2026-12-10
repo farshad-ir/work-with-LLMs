@@ -758,7 +758,7 @@ def _get_provider_config(provider_name):
     )
 
 
-def _call_model(messages, tools):
+def _call_model(messages, tools, tool_choice="auto"):
     while True:
         selected_model = select_next_model(CONSUMER_ID)
 
@@ -782,7 +782,7 @@ def _call_model(messages, tools):
             "model": model_id,
             "messages": messages,
             "tools": tools,
-            "tool_choice": "auto",
+            "tool_choice": tool_choice,
             "stream": False,
         }
 
@@ -1154,9 +1154,23 @@ def _run_role_turn(role, instruction=None, debate_context=None):
     critic_control_retry_count = 0
     
     while True:
+        tool_choice = "auto"
+        
+        if (
+            role == "CRITIC"
+            and critic_control_retry_count > 0
+        ):
+            tool_choice = {
+                "type": "function",
+                "function": {
+                    "name": "MADS-CONTROL",
+                },
+            }
+        
         assistant_message, model_id = _call_model(
             messages=messages,
             tools=tools,
+            tool_choice=tool_choice,
         )
 
         content = assistant_message.get("content")
