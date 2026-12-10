@@ -1,5 +1,28 @@
-from translation_protocol import split_sequences
 
+from translation_protocol import (
+    split_sequences,
+    build_marker_catalog,
+)
+
+
+def test_marker_catalog_excludes_preamble():
+    source = (
+        "# Debate table for H1 candle ID: 75\n\n"
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+        "[2] | BUYER | MESSAGE\n"
+        "Buyer content here.\n"
+    )
+
+    blocks = split_sequences(source)
+    markers = build_marker_catalog(blocks)
+
+    assert len(markers) == 4
+
+    assert all(
+        marker.sequence_id != "PREAMBLE"
+        for marker in markers
+    )
 
 def test_split_sequences_preserves_preamble_and_all_content():
     source = (
