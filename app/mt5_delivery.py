@@ -607,7 +607,8 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
     operation_results = []
 
     success = True
-
+    orchestrator_report = False
+    
     if command == "CHART-INIT":
         operation_error = None
         for index, operation in enumerate(
