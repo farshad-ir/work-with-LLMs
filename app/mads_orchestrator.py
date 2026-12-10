@@ -1204,7 +1204,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                     # Ask CRITIC to submit the same decision
                     # through an actual MADS-CONTROL tool call.
                     messages.append({
-                        "role": "system",
+                        "role": "user",
                         "content": retry_instruction,
                     })
 
