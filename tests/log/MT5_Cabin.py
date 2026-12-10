@@ -776,8 +776,23 @@ class MT5Cabin:
             command["command"] = "MT5-RESEND"
 
             if self.resend_mode_var.get() == "SEND-NEXT":
-
+            
+                count_value = self.resend_count_var.get().strip()
+            
+                try:
+                    count = int(count_value)
+                except ValueError as exc:
+                    raise CabinError(
+                        "SEND-NEXT Count must be a positive integer."
+                    ) from exc
+            
+                if count <= 0:
+                    raise CabinError(
+                        "SEND-NEXT Count must be a positive integer."
+                    )
+            
                 command["operation"] = "SEND-NEXT"
+                command["count"] = count
 
             else:
             
