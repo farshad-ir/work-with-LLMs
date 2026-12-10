@@ -48,7 +48,10 @@ enum GatewayEvent
    EVENT_CLEANUP_FAILED
 };
 
-
+// -------------------------------------------------------------
+// Debate debug snapshot control
+// -------------------------------------------------------------
+input bool MADS_DEBATE_DEBUG = false;
 
 
 
@@ -933,29 +936,37 @@ private:
       }
       else
       // هر بار که مناظره در حال اجراست، Snapshot ذخیره می‌شود.
+
       if(status == "PROCESSING")
       {
-         CJAVal pollJson;
-   
-         if(pollJson.Deserialize(responseText))
+         // ذخیره Snapshot فقط در صورت فعال بودن دیباگ
+         if(MADS_DEBATE_DEBUG)
          {
-            string debateText =
-               pollJson["payload"]["debate"].Serialize();
-   
-            if(debateText != "")
+            CJAVal pollJson;
+      
+            if(pollJson.Deserialize(responseText))
             {
-               anum++;
-               string debateFile =
-                  m_debatesDir + "/" + requestId +"_"+(anum)+ ".json";
-   
-               int h = FileOpen(
-                  debateFile,
-                  FILE_WRITE | FILE_COMMON | FILE_BIN
-               );
-
-               if(h != INVALID_HANDLE)
+               string debateText =
+                  pollJson["payload"]["debate"].Serialize();
+      
+               if(debateText != "")
                {
+                  anum++;
+      
+                  string debateFile =
+                     m_debatesDir + "/" +
+                     requestId + "_" +
+                     IntegerToString(anum) + ".json";
+      
+                  int h = FileOpen(
+                     debateFile,
+                     FILE_WRITE | FILE_COMMON | FILE_BIN
+                  );
+      
+                  if(h != INVALID_HANDLE)
+                  {
                      uchar data[];
+      
                      int size = StringToCharArray(
                         debateText,
                         data,
@@ -963,29 +974,32 @@ private:
                         WHOLE_ARRAY,
                         CP_UTF8
                      );
-                  
+      
                      if(size > 0)
                         FileWriteArray(h, data, 0, size - 1);
-                  
+      
                      FileClose(h);
-   
-               
-               }
-               else
-               {
-                  Print("[GATEWAY] Cannot open Debate snapshot. error=",
-                        GetLastError());
+                  }
+                  else
+                  {
+                     Print(
+                        "[GATEWAY] Cannot open Debate snapshot. error=",
+                        GetLastError()
+                     );
+                  }
                }
             }
+            else
+            {
+               Print("[GATEWAY] Cannot deserialize Debate snapshot.");
+            }
          }
-         else
-         {
-            Print("[GATEWAY] Cannot deserialize Debate snapshot.");
-         }
-   
+      
+         // در هر دو حالت، polling باید ادامه پیدا کند.
          event = EVENT_POLL_PROCESSING;
          return true;
       }
+
    
       // مسیر ذخیره پاسخ نهایی بدون تغییر باقی می‌ماند.
       if(!GatewaySaveResponse(responseText))
