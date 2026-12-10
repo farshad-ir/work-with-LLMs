@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -325,6 +326,17 @@ class MT5Cabin:
             state="disabled"
         )
         self.viewer_answer_button.pack(side="left", padx=3)
+        
+        self.viewer_wrap_var = tk.BooleanVar(value=False)
+        self.viewer_wrap_button = ttk.Checkbutton(
+            viewer_toolbar,
+            text="Wrap",
+            variable=self.viewer_wrap_var,
+            command=self.toggle_viewer_wrap
+        )
+        self.viewer_wrap_button.pack(side="left", padx=3)
+
+
         
         self.viewer_toggle_button = ttk.Button(
             viewer_toolbar,
@@ -1183,13 +1195,22 @@ class MT5Cabin:
         self.response.delete("1.0", "end")
         self.response.insert("1.0", text)
         self.response.configure(state="disabled")
-        
+
+    
+    def toggle_viewer_wrap(self):
+    
+        self.response.configure(
+            wrap="word" if self.viewer_wrap_var.get() else "none"
+        )
+    
     def show_json_view(self):
 
         self.viewer_mode = "json"
 
-        self.response.configure(wrap="none")
-
+        self.response.configure(
+             wrap="word" if self.viewer_wrap_var.get() else "none"
+        )
+        
         if hasattr(self, "viewer_json_text"):
             self.set_viewer_text(self.viewer_json_text)
 
@@ -1201,7 +1222,9 @@ class MT5Cabin:
 
         self.viewer_mode = "answer"
 
-        self.response.configure(wrap="word")
+        self.response.configure(
+            wrap="word" if self.viewer_wrap_var.get() else "none"
+        )
 
         self.set_viewer_text(self.viewer_answer_text)
         
@@ -1223,7 +1246,8 @@ class MT5Cabin:
             # Convert literal escaped newlines to real line breaks.
             content = content.replace("\\n\\n", "\n\n")
             content = content.replace("\\n", "\n")
-    
+            content = re.sub(r"\\[ \t]*(?=\r?$)", "", content, flags=re.MULTILINE)
+            
             self.viewer_current_data = None
             self.viewer_answer_text = None
     
