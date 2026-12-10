@@ -158,7 +158,7 @@ string ExecutionStepName(
 
 
 
-void SetSimulationState(
+bool SetSimulationState(
    const ENUM_SIMULATION_STATE nextState,
    const string reason
 )
@@ -166,7 +166,7 @@ void SetSimulationState(
    ENUM_SIMULATION_STATE previousState = SimulationState;
 
    if(previousState == nextState)
-      return;
+      return true;
 
    int nextCycle = SimulationCycle;
 
@@ -189,7 +189,7 @@ void SetSimulationState(
             "[EXECUTION] Could not complete previous step: ",
             previousStep
          );
-         return;
+         return false;
       }
    }
 
@@ -207,7 +207,7 @@ void SetSimulationState(
             "[EXECUTION] Could not begin next step: ",
             nextStep
          );
-         return;
+         return false;
       }
    }
 
@@ -219,6 +219,8 @@ void SetSimulationState(
       " | To=" + SimulationStateText(nextState) +
       " | Reason=" + reason
    );
+
+   return true;
 }
 
 
@@ -1061,7 +1063,7 @@ bool InitializeLLMHumanIntervention()
 
 
 
-void HandleCabinOrder()
+bool HandleCabinOrder()
 {
    CJAVal order = Gateway.get_cabin_order();
    
@@ -1095,15 +1097,18 @@ void HandleCabinOrder()
       {
          Print("[LLM-GROUP] Unknown operation: ", operation);
       }
-   
-      if(!Gateway.CompleteCabinCommand(
+
+
+      bool completed = Gateway.CompleteCabinCommand(
          success ? "COMPLETED" : "FAILED"
-      ))
-      {
+      );
+      
+      if(!completed)
          Print("[LLM-GROUP] Could not update Cabin command status.");
-      }
-   
-      return;
+      
+      return completed;
+
+
    }
    
    // -----------------------------------------
@@ -1118,7 +1123,7 @@ void HandleCabinOrder()
       {
          // Start the complete simulation operation.
          if(!g_eController.BeginOperation("TAKE_DATE_SIMULATION"))
-            return;
+            return false;
 
          SimulationCycle = 0;
       
@@ -1145,7 +1150,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
-            return;
+            return false;
          }
       
          if(RequestedSendNextCount <= 0)
@@ -1157,7 +1162,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("TAKE_DATE_VALIDATION_FAILED");
-            return;
+            return false;
          }
       
          g_eController.CompleteStep("VALIDATE_TAKE_DATE");
@@ -1175,7 +1180,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("HISTORICAL_CANDLE_BUILD_FAILED");
-            return;
+            return false;
          }
       
          g_eController.CompleteStep("BUILD_HISTORICAL_CANDLES");
@@ -1193,7 +1198,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("H1_SEND_FAILED");
-            return;
+            return false;
          }
       
          string requestId = Gateway.GetLastCompletedRequestId();
@@ -1218,7 +1223,7 @@ void HandleCabinOrder()
                );
       
                g_eController.FailOperation("H6_SEND_FAILED");
-               return;
+               return false;
             }
       
             requestId = Gateway.GetLastCompletedRequestId();
@@ -1249,7 +1254,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("SMALLBOX_BUILD_FAILED");
-            return;
+            return false;
          }
       
          g_eController.CompleteStep("BUILD_SMALL_BOXES");
@@ -1267,7 +1272,7 @@ void HandleCabinOrder()
             );
       
             g_eController.FailOperation("SMALLBOX_SEND_FAILED");
-            return;
+            return false;
          }
       
          requestId = Gateway.GetLastCompletedRequestId();
@@ -1283,10 +1288,17 @@ void HandleCabinOrder()
          
          SimulationPhase = true;
          
-         SetSimulationState(
+         if(!SetSimulationState(
             SIM_INITIAL_DEBATE,
             "TAKE-DATE completed; initial dataset is ready."
-         );
+         ))
+         {
+            SimulationPhase = false;
+            g_eController.FailOperation(
+               "TAKE_DATE_INITIAL_STATE_FAILED"
+            );
+            return false;
+         }
          
          // Find the next available H1 candle from market history.
          datetime nextCandleTime = 0;
@@ -1341,61 +1353,101 @@ void HandleCabinOrder()
 
       else if(operation == "SEND-NEXT")
       {
+         int requestedCount = (int)order["count"].ToInt();
+      
+         // Continuation is allowed only after normal completion.
+         if(SimulationState != SIM_FINISHED || SimulationPhase)
+         {
+            Print(
+               "[MT5-RESEND] SEND-NEXT rejected. "
+               "Simulation is not in FINISHED state."
+            );
+            return false;
+         }
+      
          if(LastCandle <= 0)
          {
             Print("[MT5-RESEND] LastCandle is not initialized.");
-            return;
+            return false;
          }
-   
-   
-         if(!BuildCandleSeries(false, LastCandle, 0))
+      
+         if(requestedCount <= 0)
          {
-            Print("[MT5-RESEND] Next candle construction failed.");
-            return;
+            Print("[MT5-RESEND] Invalid SEND-NEXT count.");
+            return false;
          }
       
-         processed = GoSend("h1Candles", Append);
-      
-         if(processed && h6Candles != "")
-            processed = GoSend("h6Candles", Append);
-      
-         if(processed)
+         // Start a new execution operation.
+         if(!g_eController.BeginOperation("SEND_NEXT_CONTINUATION"))
          {
-            SmallBoxRecord boxRecords[];
-   
-            if(!BuildSmallBoxRecords(
-               false,
-               0,
-               BuiltLastCandle,
-               boxRecords
-            ))
-            {
-               processed = false;
-            }
-            else if(!SendSmallBoxRecords(boxRecords, Append))
-            {
-               processed = false;
-            }
+            Print("[MT5-RESEND] Cannot begin continuation operation.");
+            return false;
          }
-         if(processed)
-            LastCandle = BuiltLastCandle;
-         
-         
+      
+         // Preserve SimulationCycle and LastCandle.
+         RequestedSendNextCount = requestedCount;
+      
+         // A new debate must capture a fresh Opinion baseline.
+         OpinionBaselineCaptured = false;
+         OpinionMaxIdBefore = 0;
+      
+         SimulationPhase = true;
+      
+         if(!SetSimulationState(
+            SIM_SEND_NEXT,
+            "Cabin SEND-NEXT continuation started."
+         ))
+         {
+            SimulationPhase = false;
+            RequestedSendNextCount = 0;
+      
+            g_eController.FailOperation(
+               "SEND_NEXT_STATE_TRANSITION_FAILED"
+            );
+      
+            Print("[MT5-RESEND] Could not enter SIM_SEND_NEXT.");
+            return false;
+         }
+      
+         m_log.Simulation(
+            "SEND_NEXT_CONTINUATION_STARTED"
+            " | Count=" + IntegerToString(RequestedSendNextCount) +
+            " | SimulationCycle=" + IntegerToString(SimulationCycle) +
+            " | LastCandle=" +
+            TimeToString(LastCandle, TIME_DATE | TIME_MINUTES)
+         );
+      
+         processed = true;
       }
+
       else
       {
          Print("[MT5-RESEND] Unknown operation: ", operation);
-         return;
+         return false;
       }
    
       if(processed)
       {
-         Print("[MT5-RESEND] Operation completed: ", operation);
+         Print("[MT5-RESEND] Operation accepted: ", operation);
       }
       else
       {
-         Print("[MT5-RESEND] Operation failed; command remains pending.");
+         Print("[MT5-RESEND] Operation failed: ", operation);
       }
+      
+      bool commandCompleted = Gateway.CompleteCabinCommand(
+         processed ? "COMPLETED" : "FAILED"
+      );
+      
+      if(!commandCompleted)
+      {
+         Print("[MT5-RESEND] Could not update Cabin command status.");
+         return false;
+      }
+      
+      return processed;
+
+
    }
 }
 
