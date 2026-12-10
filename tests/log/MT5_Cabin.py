@@ -549,50 +549,52 @@ class MT5Cabin:
         self.update_resend_fields()
 
     def update_resend_fields(self):
-
+    
         for widget in self.resend_date_frame.winfo_children():
             widget.destroy()
-            
+    
         if self.resend_mode_var.get() == "DATE-RANGE":
-
+    
             ttk.Label(
                 self.resend_date_frame,
                 text="Start Date:"
             ).pack(side="left")
-
+    
             self.resend_start_var = tk.StringVar()
-
+    
             ttk.Entry(
                 self.resend_date_frame,
                 textvariable=self.resend_start_var,
                 width=20
             ).pack(side="left", padx=5)
-
+    
             ttk.Label(
                 self.resend_date_frame,
                 text="End Date:"
             ).pack(side="left", padx=(10, 0))
-
+    
             self.resend_end_var = tk.StringVar()
-
+    
             ttk.Entry(
                 self.resend_date_frame,
                 textvariable=self.resend_end_var,
                 width=20
             ).pack(side="left", padx=5)
+    
+        # Count is required for both SEND-NEXT and DATE-RANGE.
+        ttk.Label(
+            self.resend_date_frame,
+            text="Count:"
+        ).pack(side="left", padx=(10, 0))
+    
+        self.resend_count_var = tk.StringVar(value="50")
+    
+        ttk.Entry(
+            self.resend_date_frame,
+            textvariable=self.resend_count_var,
+            width=10
+        ).pack(side="left", padx=5)
 
-            ttk.Label(
-                self.resend_date_frame,
-                text="SEND-NEXT Count:"
-            ).pack(side="left", padx=(10, 0))
-
-            self.resend_count_var = tk.StringVar(value="50")
-
-            ttk.Entry(
-                self.resend_date_frame,
-                textvariable=self.resend_count_var,
-                width=10
-            ).pack(side="left", padx=5)
 
     def toggle_command_form(self):
 
