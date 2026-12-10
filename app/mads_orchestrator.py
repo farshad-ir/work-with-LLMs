@@ -19,6 +19,7 @@ from app.LLM_SELQ import run_llm_selq
 
 MAX_DEBATE_TURNS = 50
 MAX_TOOL_CALLS_PER_TURN = 10
+MAX_CRITIC_CONTROL_RETRIES = 1
 CONSUMER_ID = "mt5"
 
 # ============================================================
@@ -1150,7 +1151,8 @@ def _run_role_turn(role, instruction=None, debate_context=None):
     tools = _build_tool_definitions(role)
 
     tool_call_count = 0
-
+    critic_control_retry_count = 0
+    
     while True:
         assistant_message, model_id = _call_model(
             messages=messages,
@@ -1182,10 +1184,42 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                 model=model_id,
             )
 
+
         if not tool_calls:
             if role == "CRITIC":
+
+                if (
+                    critic_control_retry_count
+                    < MAX_CRITIC_CONTROL_RETRIES
+                ):
+                    retry_instruction = _load_system_instruction(
+                        "MADS_CRITIC_RETRY_EVENT"
+                    )
+
+                    critic_control_retry_count += 1
+
+                    # Preserve CRITIC's previous text response.
+                    messages.append(assistant_message)
+
+                    # Ask CRITIC to submit the same decision
+                    # through an actual MADS-CONTROL tool call.
+                    messages.append({
+                        "role": "system",
+                        "content": retry_instruction,
+                    })
+
+                    _append_debate(
+                        role="SYSTEM",
+                        event_type="MESSAGE",
+                        content=retry_instruction,
+                        model=model_id,
+                    )
+
+                    continue
+
                 runTimeErrorCollector(
-                    "CRITIC did not call MADS-CONTROL. "
+                    "CRITIC did not call MADS-CONTROL after "
+                    f"{MAX_CRITIC_CONTROL_RETRIES} corrective retry. "
                     "The debate cannot continue safely."
                 )
 
@@ -1197,6 +1231,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             # After BUYER or SELLER finishes,
             # CRITIC is automatically activated again.
             return "CRITIC"
+
 
         messages.append(assistant_message)
 
