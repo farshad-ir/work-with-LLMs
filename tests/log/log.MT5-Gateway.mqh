@@ -2380,6 +2380,9 @@ public:
    {
       return m_cabin_command;
    }
+
+
+
    bool CompleteCabinCommand(const string finalStatus)
    {
       if(finalStatus != "COMPLETED" &&
@@ -2399,21 +2402,31 @@ public:
          string status =
             root["commands"][i]["status"].ToStr();
    
-         if(command == "LLM-GROUP" && status == "DISPATCHED")
+         if((command == "LLM-GROUP" ||
+             command == "MT5-RESEND") &&
+            status == "DISPATCHED")
          {
             root["commands"][i]["status"] = finalStatus;
    
             if(!GatewaySaveCommands(root))
                return false;
    
-            Print("[COMMANDS] LLM-GROUP status: ", finalStatus);
+            Print(
+               "[COMMANDS] ",
+               command,
+               " status: ",
+               finalStatus
+            );
+   
             return true;
          }
       }
    
-      Print("[COMMANDS] Dispatched LLM-GROUP command not found.");
+      Print("[COMMANDS] Dispatched Cabin command not found.");
       return false;
    }
+
+
    string GetLogDirectory()
    {
       return m_logDir;
