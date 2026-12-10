@@ -64,6 +64,19 @@ def split_sequences(source_text: str) -> List[SequenceBlock]:
                     )
                 )
 
+            elif current_body:
+                # Preserve document metadata before the first sequence.
+                # This block is not translated.
+                blocks.append(
+                    SequenceBlock(
+                        sequence_id="PREAMBLE",
+                        role="DOCUMENT",
+                        event_type="METADATA",
+                        header="",
+                        body="".join(current_body)
+                    )
+                )
+
             current_header = line
             current_number = match.group("number")
             current_role = match.group("role").strip()
