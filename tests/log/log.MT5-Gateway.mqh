@@ -751,6 +751,7 @@ private:
       responseId = pollJson["response_id"].ToStr();
    
       if(status != "PROCESSING" &&
+         status != "ORCHESTRATOR_REPORT" &&
          status != "COMPLETED" &&
          status != "FAILED" &&
          status != "CANCELLED")
@@ -878,7 +879,59 @@ private:
          event = EVENT_NETWORK_ERROR;
          return true;
       }
-   
+
+
+
+      // Orchestrator report: save separately, but keep polling.
+      if(status == "ORCHESTRATOR_REPORT")
+      {
+         anum++;
+      
+         string reportFile =
+            m_debatesDir + "/" +
+            requestId + "_error_report_" +
+            IntegerToString(anum) + ".json";
+      
+         int h = FileOpen(
+            reportFile,
+            FILE_WRITE | FILE_COMMON | FILE_BIN
+         );
+      
+         if(h == INVALID_HANDLE)
+         {
+            Print(
+               "[GATEWAY] Cannot open Orchestrator report. error=",
+               GetLastError()
+            );
+         }
+         else
+         {
+            uchar data[];
+      
+            int size = StringToCharArray(
+               responseText,
+               data,
+               0,
+               WHOLE_ARRAY,
+               CP_UTF8
+            );
+      
+            if(size > 0)
+               FileWriteArray(h, data, 0, size - 1);
+      
+            FileClose(h);
+      
+            Print(
+               "[GATEWAY] Orchestrator report saved: ",
+               reportFile
+            );
+         }
+      
+         // این گزارش پاسخ نهایی نیست؛ Polling ادامه پیدا می‌کند.
+         event = EVENT_POLL_PROCESSING;
+         return true;
+      }
+      else
       // هر بار که مناظره در حال اجراست، Snapshot ذخیره می‌شود.
       if(status == "PROCESSING")
       {
