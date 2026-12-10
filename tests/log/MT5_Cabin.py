@@ -1207,18 +1207,45 @@ class MT5Cabin:
         
 
     def display_json_file(self, path: Path):
-
+    
         if not path.is_file():
-            raise CabinError(f"JSON file not found:\n{path}")
-
+            raise CabinError(f"File not found:\n{path}")
+    
         content = read_text_auto(path)
-        data = json.loads(content)
-        self.viewer_current_data = data
-
+    
         modified = datetime.fromtimestamp(
             path.stat().st_mtime
         ).strftime("%Y-%m-%d %H:%M:%S")
-
+    
+        # Markdown file
+        if path.suffix.lower() == ".md":
+    
+            # Convert literal escaped newlines to real line breaks.
+            content = content.replace("\\n\\n", "\n\n")
+            content = content.replace("\\n", "\n")
+    
+            self.viewer_current_data = None
+            self.viewer_answer_text = None
+    
+            self.viewer_json_text = (
+                f"File: {path.name}\n"
+                f"Modified: {modified}\n\n"
+                + content
+            )
+    
+            self.viewer_path_var.set(str(path))
+    
+            self.viewer_answer_button.configure(
+                state="disabled"
+            )
+    
+            self.show_json_view()
+            return
+    
+        # JSON file
+        data = json.loads(content)
+        self.viewer_current_data = data
+    
         display = (
             f"File: {path.name}\n"
             f"Modified: {modified}\n\n"
@@ -1228,28 +1255,29 @@ class MT5Cabin:
                 indent=4
             )
         )
-        
+    
         payload = data.get("payload", {})
         mads = payload.get("mads", {}) if isinstance(payload, dict) else {}
         answer = mads.get("debate_report") if isinstance(mads, dict) else None
-
+    
         self.viewer_json_text = display
         self.viewer_answer_text = (
             html.unescape(answer)
             if isinstance(answer, str)
             else None
         )
-
+    
         self.viewer_path_var.set(str(path))
-
+    
         self.viewer_answer_button.configure(
             state="normal" if self.viewer_answer_text else "disabled"
         )
-
+    
         if self.viewer_mode == "answer" and self.viewer_answer_text:
             self.show_answer_view()
         else:
             self.show_json_view()
+    
 
 
 
@@ -1260,7 +1288,9 @@ class MT5Cabin:
             title="Select JSON File",
             initialdir=str(self.received_dir),
             filetypes=[
+                ("Supported files", "*.json *.md"),
                 ("JSON files", "*.json"),
+                ("Markdown files", "*.md"),
                 ("All files", "*.*")
             ]
         )
