@@ -266,6 +266,8 @@ const string CMT5DatabaseSchema::SYSTEM_INSTRUCTIONS_INSERT =
 
    "{\"name\":\"MADS_START_EVENT\",\"instruction\":\"MADS orchestration started. CRITIC is activated first. CRITIC must choose the next role using MADS-CONTROL.\",\"enabled\":1},"
 
+   "{\"name\":\"MADS_CRITIC_RETRY_EVENT\",\"instruction\":\"Your previous response contained a control decision in ordinary text or JSON, but it was not submitted as an actual MADS-CONTROL tool call. Your decision has been received; however, it must be delivered through the correct mechanism. Do not repeat your analysis or change your decision. Submit the same decision, with the same arguments, by making an actual MADS-CONTROL tool call now. Writing the tool arguments in ordinary text does not execute the tool.\",\"enabled\":1},"
+
    "{\"name\":\"MADS_MAX_TURNS_EVENT\",\"instruction\":\"MADS stopped after reaching the maximum of {MAX_TURNS} turns.\",\"enabled\":1},"
 
    "{\"name\":\"MADS_H1_CANDLE_COUNT_ANNOUNCEMENT\",\"instruction\":\"The H1 candle table currently contains {H1_CANDLE_COUNT} records. You may request up to this number of recent H1 candles through LLM-SELQ.\\n\\nStart by requesting a relatively small number of candles sufficient for your initial analysis. Do not request all available candles at once. After examining the returned data, if you determine that more historical context is necessary, you may make another request for additional candles. Each request may retrieve up to {H1_CANDLE_COUNT} candles.\",\"enabled\":1}"
