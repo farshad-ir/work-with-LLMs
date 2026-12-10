@@ -170,7 +170,11 @@ def build_marker_catalog(
     markers = []
 
     for block in blocks:
-
+        
+        # Document metadata is preserved but excluded from translation markers.
+        if block.sequence_id == "PREAMBLE":
+            continue
+            
         begin_phrase = extract_boundary_phrase(
             block.body,
             "BEGIN",
