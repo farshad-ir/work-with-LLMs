@@ -13,6 +13,7 @@ from app.mads_orchestrator import (
     _compact_prompt_for_report,
 )
 
+orchestrator_report = False
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -653,6 +654,7 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
 
                 except Exception as exc:
                     success = False
+                    orchestrator_report = True
                     mads_result = {
                         "success": False,
                         "error_type": type(exc).__name__,
@@ -813,6 +815,10 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
             status = "CANCELLED"
             response_payload["cancelled"] = True
             response_payload["error"] = "Request was cancelled."
+        
+        elif orchestrator_report:
+            status = "ORCHESTRATOR_REPORT"
+        
         else:
             status = "COMPLETED" if success else "FAILED"
 
@@ -923,6 +929,8 @@ def get_mt5_response(client_id, request_id):
     conn = _connect()
 
     try:
+        conn.execute("BEGIN IMMEDIATE")
+
         row = conn.execute(
             """
             SELECT status, response_id, response_json
@@ -933,23 +941,55 @@ def get_mt5_response(client_id, request_id):
             (client_id, request_id),
         ).fetchone()
 
+        if row is None:
+            raise ValueError("Request not found.")
+
+        # گزارش Orchestrator فقط یک بار تحویل داده می‌شود.
+        if (
+            row["status"] == "ORCHESTRATOR_REPORT"
+            and row["response_json"]
+        ):
+            report = json.loads(row["response_json"])
+
+            conn.execute(
+                """
+                UPDATE mt5_delivery_requests
+                SET status = 'PROCESSING',
+                    response_id = NULL,
+                    response_json = NULL
+                WHERE client_id = ?
+                  AND request_id = ?
+                  AND status = 'ORCHESTRATOR_REPORT'
+                """,
+                (client_id, request_id),
+            )
+
+            conn.commit()
+            return report
+
+        # پاسخ‌های نهایی همچنان cache می‌شوند.
+        if row["response_json"]:
+            response = json.loads(row["response_json"])
+            conn.commit()
+            return response
+
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
     finally:
         conn.close()
 
-    if row is None:
-        raise ValueError("Request not found.")
-
-    if row["response_json"]:
-        return json.loads(row["response_json"])
-
     debate = _load_debate()
-    
+
     for event in debate:
         if event["event_type"] == "PROMPT":
             event["content"] = _compact_prompt_for_report(
                 event["content"]
             )
-    
+
     return {
         "protocol": "mt5-gateway",
         "version": 1,
