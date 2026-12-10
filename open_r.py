@@ -1,31 +1,44 @@
-from curl_cffi import requests
+import sqlite3
+import json
+from pathlib import Path
 
-URL = "https://openrouter.ai/api/v1/models"
+TARGET_REQUEST_ID = (
+    "mt5_terminal_01-072A1BBC5BC87E0A1D006819234E1EDE"
+)
+
+DB_PATH = Path("data") / "mt5_delivery.sqlite3"
+
+conn = sqlite3.connect(DB_PATH)
+conn.row_factory = sqlite3.Row
 
 try:
-    response = requests.get(
-        URL,
-        impersonate="chrome",
-        timeout=30,
-        headers={"Accept": "application/json"},
-    )
+    row = conn.execute(
+        """
+        SELECT *
+        FROM mt5_delivery_requests
+        WHERE request_id = ?
+        """,
+        (TARGET_REQUEST_ID,),
+    ).fetchone()
 
-    print("HTTP Status:", response.status_code)
+    if row is None:
+        print("Request not found.")
+    else:
+        for key in row.keys():
+            value = row[key]
 
-    if response.status_code != 200:
-        print("Response:", response.text[:500])
-        print("Server:", response.headers.get("server"))
-        print("CF-Ray:", response.headers.get("cf-ray"))
-        raise SystemExit(1)
+            if key == "response_json" and value:
+                try:
+                    value = json.dumps(
+                        json.loads(value),
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                except Exception:
+                    pass
 
-    result = response.json()
-    models = result.get("data")
+            print(f"\n--- {key} ---")
+            print(value)
 
-    if not isinstance(models, list):
-        raise SystemExit("ERROR: Unexpected API response format")
-
-    print("Total models:", len(models))
-
-except requests.RequestsError as error:
-    print("Connection error:", error)
-    raise SystemExit(1)
+finally:
+    conn.close()
