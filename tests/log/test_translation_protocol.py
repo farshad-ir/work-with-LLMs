@@ -4,6 +4,7 @@ from translation_protocol import (
     build_marker_catalog,
     build_marker_translation_request,
     validate_marker_translation_response,
+    parse_marker_translation_response,
 )
 
 
@@ -362,3 +363,90 @@ def test_validate_marker_translation_response_requires_empty_equivalents():
         assert False, "Expected ValueError"
     except ValueError as exc:
         assert "must have an empty equivalents list" in str(exc)
+def test_parse_marker_translation_response_accepts_plain_json():
+    raw = """
+    {
+        "markers": [],
+        "status": "ok"
+    }
+    """
+
+    result = parse_marker_translation_response(raw)
+
+    assert result == {
+        "markers": [],
+        "status": "ok",
+    }
+
+def test_parse_marker_translation_response_accepts_json_fence():
+    raw = """```json
+{
+    "markers": [],
+    "status": "ok"
+}
+```"""
+
+    result = parse_marker_translation_response(raw)
+
+    assert result == {
+        "markers": [],
+        "status": "ok",
+    }
+
+def test_parse_marker_translation_response_accepts_generic_fence():
+    raw = """```
+{
+    "markers": []
+}
+```"""
+
+    result = parse_marker_translation_response(raw)
+
+    assert result == {
+        "markers": [],
+    }
+
+def test_parse_marker_translation_response_rejects_invalid_json():
+    raw = '{"markers": [}'
+
+    try:
+        parse_marker_translation_response(raw)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "Invalid JSON response" in str(exc)
+
+def test_parse_marker_translation_response_rejects_empty_input():
+    for raw in ("", "   ", "\n\t"):
+
+        try:
+            parse_marker_translation_response(raw)
+            assert False, "Expected ValueError"
+        except ValueError as exc:
+            assert "empty" in str(exc)
+
+def test_parse_marker_translation_response_rejects_non_object_json():
+    for raw in ("[]", '"hello"', "null", "123"):
+
+        try:
+            parse_marker_translation_response(raw)
+            assert False, "Expected ValueError"
+        except ValueError as exc:
+            assert "must be an object" in str(exc)
+
+def test_parse_marker_translation_response_rejects_extra_text():
+    raw = """Here is the result:
+{"markers": []}
+"""
+
+    try:
+        parse_marker_translation_response(raw)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "Invalid JSON response" in str(exc)
+
+def test_parse_marker_translation_response_rejects_non_string():
+    try:
+        parse_marker_translation_response({"markers": []})
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "must be a string" in str(exc)

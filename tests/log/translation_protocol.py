@@ -1,5 +1,6 @@
 
 import re
+import json
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
@@ -269,6 +270,56 @@ def build_marker_translation_request(
             ]
         }
     }
+
+def parse_marker_translation_response(
+    raw_response: str,
+) -> Dict[str, Any]:
+    """
+    Parse raw model output as a JSON object.
+
+    A single Markdown JSON code fence is accepted.
+    Invalid JSON is never repaired heuristically.
+
+    Raises ValueError when parsing fails.
+    """
+
+    if not isinstance(raw_response, str):
+        raise ValueError(
+            "Raw response must be a string."
+        )
+
+    content = raw_response.strip()
+
+    if not content:
+        raise ValueError(
+            "Raw response is empty."
+        )
+
+    fence_match = re.fullmatch(
+        r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n?```",
+        content,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    if fence_match:
+        content = fence_match.group(1).strip()
+
+    try:
+        parsed = json.loads(content)
+
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Invalid JSON response: {exc.msg} "
+            f"(line {exc.lineno}, column {exc.colno})."
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError(
+            "Parsed JSON must be an object."
+        )
+
+    return parsed
+
 
 def validate_marker_translation_response(
     markers: List[BoundaryMarker],
