@@ -639,7 +639,7 @@ def test_build_translation_parts_accepts_oversized_unit():
         parts[0].prefix
         + parts[0].source_text
         + parts[0].suffix
-    ) == long_text
+    ) == blocks[0].body
 
 def test_build_translation_parts_rejects_invalid_prompt_json():
 
