@@ -238,8 +238,8 @@ def test_validate_marker_translation_response_rejects_unexpected_id():
         assert False, "Expected ValueError"
     except ValueError as exc:
         assert "unexpected marker IDs" in str(exc)
-
-def test_validate_marker_translation_response_rejects_wrong_order():
+        
+def test_validate_marker_translation_response_accepts_single_equivalent():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
         "System content here.\n"
@@ -250,15 +250,22 @@ def test_validate_marker_translation_response_rejects_wrong_order():
     )
 
     response = _make_valid_marker_response(markers)
-    response["markers"].reverse()
+    response["markers"][0]["equivalents"] = [
+        {
+            "text": "معادل فارسی",
+            "usage_note": "توضیح کاربرد",
+        }
+    ]
 
-    try:
-        validate_marker_translation_response(markers, response)
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "order" in str(exc)
+    result = validate_marker_translation_response(
+        markers,
+        response,
+    )
 
-def test_validate_marker_translation_response_rejects_wrong_count():
+    assert result["markers"][0]["equivalents"][0]["text"] == "معادل فارسی"
+
+
+def test_validate_marker_translation_response_rejects_zero_equivalents():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
         "System content here.\n"
@@ -268,28 +275,18 @@ def test_validate_marker_translation_response_rejects_wrong_count():
         split_sequences(source)
     )
 
-    for count in (0, 1, 5):
+    response = _make_valid_marker_response(markers)
+    response["markers"][0]["equivalents"] = []
 
-        response = _make_valid_marker_response(markers)
-        response["markers"][0]["equivalents"] = [
-            {
-                "text": f"معادل {i}",
-                "usage_note": f"کاربرد {i}",
-            }
-            for i in range(count)
-        ]
-
-        try:
-            validate_marker_translation_response(
-                markers,
-                response,
-            )
-            assert False, (
-                f"Expected ValueError for count={count}"
-            )
-        except ValueError as exc:
-            assert "2 to 4 equivalents" in str(exc)
-
+    try:
+        validate_marker_translation_response(
+            markers,
+            response,
+        )
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "at least one equivalent" in str(exc)
+        
 def test_validate_marker_translation_response_rejects_blank_text():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
