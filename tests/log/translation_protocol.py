@@ -346,6 +346,45 @@ def _split_outer_whitespace(text: str):
         text[end:],
     )
 
+def _split_natural_chunks(text: str, max_chars: int):
+    """
+    Split oversized text at paragraph boundaries when possible.
+    Keep the original text as one chunk when no useful boundary exists.
+    """
+    if len(text) <= max_chars:
+        return [text]
+
+    chunks = []
+    current = ""
+
+    paragraphs = re.split(r"(\n[ \t]*\n+)", text)
+
+    for item in paragraphs:
+        if not item:
+            continue
+
+        candidate = current + item
+
+        if (
+            current
+            and re.fullmatch(r"\n[ \t]*\n+", item) is None
+            and len(candidate) > max_chars
+        ):
+            chunks.append(current)
+            current = item
+        else:
+            current = candidate
+
+    if current:
+        chunks.append(current)
+
+    # If no actual split was possible, preserve the original unit.
+    if len(chunks) <= 1:
+        return [text]
+
+    return chunks
+
+
 def _add_translation_part(
     parts,
     block,
@@ -354,37 +393,42 @@ def _add_translation_part(
     context,
     max_chars,
 ):
-    prefix, core, suffix = _split_outer_whitespace(
-        source_text
+    chunks = _split_natural_chunks(
+        source_text,
+        max_chars,
     )
 
-    if not core:
-        return
-
-
-    part_number = 1 + sum(
-        part.sequence_id == block.sequence_id
-        for part in parts
-    )
-
-    part_id = (
-        f"S{int(block.sequence_id):03d}-P{part_number:02d}"
-        if block.sequence_id.isdigit()
-        else f"S{block.sequence_id}-P{part_number:02d}"
-    )
-
-    parts.append(
-        TranslationPart(
-            part_id=part_id,
-            sequence_id=block.sequence_id,
-            source_path=context,
-            path=list(path),
-            source_text=core,
-            context=context,
-            prefix=prefix,
-            suffix=suffix,
+    for chunk in chunks:
+        prefix, core, suffix = _split_outer_whitespace(
+            chunk
         )
-    )
+
+        if not core:
+            continue
+
+        part_number = 1 + sum(
+            part.sequence_id == block.sequence_id
+            for part in parts
+        )
+
+        part_id = (
+            f"S{int(block.sequence_id):03d}-P{part_number:02d}"
+            if block.sequence_id.isdigit()
+            else f"S{block.sequence_id}-P{part_number:02d}"
+        )
+
+        parts.append(
+            TranslationPart(
+                part_id=part_id,
+                sequence_id=block.sequence_id,
+                source_path=context,
+                path=list(path),
+                source_text=core,
+                context=context,
+                prefix=prefix,
+                suffix=suffix,
+            )
+        )
 
 def _collect_json_string_parts(
     value,
@@ -742,12 +786,11 @@ def assemble_translated_blocks(
             continue
 
         if sequence_parts[0].path == ["$body"]:
-            part = sequence_parts[0]
-
-            translated_body = (
+            translated_body = "".join(
                 part.prefix
                 + translations[part.part_id]
                 + part.suffix
+                for part in sequence_parts
             )
 
             output.append(
@@ -768,16 +811,26 @@ def assemble_translated_blocks(
                 "cannot rebuild invalid PROMPT JSON."
             ) from exc
 
+        parts_by_path = {}
+
         for part in sequence_parts:
-            replacement = (
+            path_key = tuple(part.path)
+
+            parts_by_path.setdefault(
+                path_key, []
+            ).append(part)
+
+        for path_key, path_parts in parts_by_path.items():
+            replacement = "".join(
                 part.prefix
                 + translations[part.part_id]
                 + part.suffix
+                for part in path_parts
             )
 
             payload = _set_json_path(
                 payload,
-                part.path,
+                list(path_key),
                 replacement,
             )
 
