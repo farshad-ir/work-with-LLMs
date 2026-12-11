@@ -1,7 +1,7 @@
 
 import re
 from dataclasses import dataclass
-from typing import List
+from typing import Any, Dict, List
 
 
 SEQUENCE_HEADER = re.compile(
@@ -270,3 +270,160 @@ def build_marker_translation_request(
         }
     }
 
+def validate_marker_translation_response(
+    markers: List[BoundaryMarker],
+    response: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Validate the model response for marker equivalents.
+
+    The response must already be parsed into a Python dictionary.
+    JSON parsing is intentionally handled outside this function.
+
+    Raises ValueError when the response is invalid.
+    Returns the original response when validation succeeds.
+    """
+
+    if not isinstance(response, dict):
+        raise ValueError(
+            "Response must be a dictionary."
+        )
+
+    if not isinstance(response.get("markers"), list):
+        raise ValueError(
+            "Response must contain a 'markers' list."
+        )
+
+    expected_ids = [
+        marker.marker_id
+        for marker in markers
+    ]
+
+    if len(expected_ids) != len(set(expected_ids)):
+        raise ValueError(
+            "Input markers contain duplicate marker_id values."
+        )
+
+    response_items = response["markers"]
+    response_ids = []
+
+    for index, item in enumerate(response_items):
+
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"Marker item at index {index} must be a dictionary."
+            )
+
+        marker_id = item.get("marker_id")
+
+        if not isinstance(marker_id, str) or not marker_id.strip():
+            raise ValueError(
+                f"Marker item at index {index} has an invalid marker_id."
+            )
+
+        response_ids.append(marker_id)
+
+    if len(response_ids) != len(set(response_ids)):
+        raise ValueError(
+            "Response contains duplicate marker_id values."
+        )
+
+    expected_set = set(expected_ids)
+    response_set = set(response_ids)
+
+    unexpected = response_set - expected_set
+    missing = expected_set - response_set
+
+    if unexpected:
+        raise ValueError(
+            f"Response contains unexpected marker IDs: "
+            f"{sorted(unexpected)}"
+        )
+
+    if missing:
+        raise ValueError(
+            f"Response is missing marker IDs: "
+            f"{sorted(missing)}"
+        )
+
+    if response_ids != expected_ids:
+        raise ValueError(
+            "Marker order does not match the request order."
+        )
+
+    expected_by_id = {
+        marker.marker_id: marker
+        for marker in markers
+    }
+
+    for item in response_items:
+
+        marker_id = item["marker_id"]
+        source_marker = expected_by_id[marker_id]
+
+        equivalents = item.get("equivalents")
+
+        if not isinstance(equivalents, list):
+            raise ValueError(
+                f"{marker_id}: equivalents must be a list."
+            )
+
+        if not source_marker.source_phrase.strip():
+
+            if equivalents:
+                raise ValueError(
+                    f"{marker_id}: empty source_phrase "
+                    "must have an empty equivalents list."
+                )
+
+        else:
+
+            if not 2 <= len(equivalents) <= 4:
+                raise ValueError(
+                    f"{marker_id}: expected 2 to 4 equivalents."
+                )
+
+        for eq_index, equivalent in enumerate(equivalents):
+
+            if not isinstance(equivalent, dict):
+                raise ValueError(
+                    f"{marker_id}: equivalent at index "
+                    f"{eq_index} must be a dictionary."
+                )
+
+            text = equivalent.get("text")
+
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(
+                    f"{marker_id}: equivalent at index "
+                    f"{eq_index} has empty or invalid text."
+                )
+
+            usage_note = equivalent.get("usage_note")
+
+            if (
+                not isinstance(usage_note, str)
+                or not usage_note.strip()
+            ):
+                raise ValueError(
+                    f"{marker_id}: equivalent at index "
+                    f"{eq_index} has empty or invalid usage_note."
+                )
+
+        if "ambiguity_note" not in item:
+            raise ValueError(
+                f"{marker_id}: ambiguity_note field is missing."
+            )
+
+        ambiguity_note = item["ambiguity_note"]
+
+        if (
+            ambiguity_note is not None
+            and not isinstance(ambiguity_note, str)
+        ):
+            raise ValueError(
+                f"{marker_id}: ambiguity_note must be "
+                "a string or None."
+            )
+
+    return response

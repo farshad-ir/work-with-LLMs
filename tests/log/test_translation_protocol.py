@@ -3,6 +3,7 @@ from translation_protocol import (
     split_sequences,
     build_marker_catalog,
     build_marker_translation_request,
+    validate_marker_translation_response,
 )
 
 
@@ -123,3 +124,241 @@ def test_build_marker_translation_request():
     assert "equivalents" in (
         request["expected_response"]["markers"][0]
     )
+
+
+def _make_valid_marker_response(markers):
+    response_markers = []
+
+    for marker in markers:
+
+        equivalents = []
+
+        if marker.source_phrase.strip():
+            equivalents = [
+                {
+                    "text": "معادل اول",
+                    "usage_note": "کاربرد اول",
+                },
+                {
+                    "text": "معادل دوم",
+                    "usage_note": "کاربرد دوم",
+                },
+            ]
+
+        response_markers.append(
+            {
+                "marker_id": marker.marker_id,
+                "equivalents": equivalents,
+                "ambiguity_note": None,
+            }
+        )
+
+    return {"markers": response_markers}
+
+def test_validate_marker_translation_response_accepts_valid_response():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+        "[2] | BUYER | MESSAGE\n"
+        "Buyer content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+
+    result = validate_marker_translation_response(
+        markers,
+        response,
+    )
+
+    assert result is response
+
+def test_validate_marker_translation_response_rejects_missing_id():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+    response["markers"].pop()
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "missing marker IDs" in str(exc)
+
+def test_validate_marker_translation_response_rejects_duplicate_id():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+    response["markers"][1]["marker_id"] = (
+        response["markers"][0]["marker_id"]
+    )
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "duplicate marker_id" in str(exc)
+
+def test_validate_marker_translation_response_rejects_unexpected_id():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+    response["markers"][0]["marker_id"] = "S999-BEGIN"
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "unexpected marker IDs" in str(exc)
+
+def test_validate_marker_translation_response_rejects_wrong_order():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+    response["markers"].reverse()
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "order" in str(exc)
+
+def test_validate_marker_translation_response_rejects_wrong_count():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    for count in (0, 1, 5):
+
+        response = _make_valid_marker_response(markers)
+        response["markers"][0]["equivalents"] = [
+            {
+                "text": f"معادل {i}",
+                "usage_note": f"کاربرد {i}",
+            }
+            for i in range(count)
+        ]
+
+        try:
+            validate_marker_translation_response(
+                markers,
+                response,
+            )
+            assert False, (
+                f"Expected ValueError for count={count}"
+            )
+        except ValueError as exc:
+            assert "2 to 4 equivalents" in str(exc)
+
+def test_validate_marker_translation_response_rejects_blank_text():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+    response["markers"][0]["equivalents"][0]["text"] = "   "
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "empty or invalid text" in str(exc)
+
+def test_validate_marker_translation_response_rejects_invalid_structure():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "System content here.\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    invalid_responses = [
+        [],
+        {},
+        {"markers": "invalid"},
+        {"markers": [None]},
+    ]
+
+    for response in invalid_responses:
+
+        try:
+            validate_marker_translation_response(
+                markers,
+                response,
+            )
+            assert False, "Expected ValueError"
+        except ValueError:
+            pass
+
+def test_validate_marker_translation_response_requires_empty_equivalents():
+    source = (
+        "[1] | SYSTEM | CONTEXT\n"
+        "\n"
+    )
+
+    markers = build_marker_catalog(
+        split_sequences(source)
+    )
+
+    response = _make_valid_marker_response(markers)
+
+    assert all(
+        not marker.source_phrase.strip()
+        for marker in markers
+    )
+
+    response["markers"][0]["equivalents"] = [
+        {
+            "text": "نباید وجود داشته باشد",
+            "usage_note": "توضیح",
+        }
+    ]
+
+    try:
+        validate_marker_translation_response(markers, response)
+        assert False, "Expected ValueError"
+    except ValueError as exc:
+        assert "must have an empty equivalents list" in str(exc)
