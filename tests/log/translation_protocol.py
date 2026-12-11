@@ -245,16 +245,16 @@ def build_marker_translation_request(
         "task": "generate_marker_equivalents",
         "source_language": "English",
         "target_language": "Persian",
-
+        
         "instructions": [
             "Process every marker independently.",
             "Preserve each marker_id exactly as provided.",
-            "For each non-empty source_phrase, suggest 2 to 4 "
-            "natural Persian equivalents.",
-            "Briefly explain the contextual or semantic difference "
-            "between the suggested equivalents.",
-            "If a phrase is ambiguous without context, describe "
-            "the ambiguity.",
+            "For each non-empty source_phrase, suggest more than "
+            "one natural Persian equivalent whenever possible.",
+            "If only one equivalent is genuinely available, "
+            "return that one equivalent.",
+            "For each equivalent, provide a short usage_note.",
+            "Explain ambiguity when relevant.",
             "Do not force one fixed translation for any marker.",
             "The equivalents are suggestions only. During the actual "
             "translation, choose the most appropriate wording freely "
@@ -264,6 +264,7 @@ def build_marker_translation_request(
             "list for that marker.",
             "Return valid JSON only, without Markdown fences."
         ],
+
 
         "markers": marker_items,
 
@@ -914,9 +915,9 @@ def validate_marker_translation_response(
 
         else:
 
-            if not 2 <= len(equivalents) <= 4:
+            if len(equivalents) < 1:
                 raise ValueError(
-                    f"{marker_id}: expected 2 to 4 equivalents."
+                    f"{marker_id}: at least one equivalent is required."
                 )
 
         for eq_index, equivalent in enumerate(equivalents):
