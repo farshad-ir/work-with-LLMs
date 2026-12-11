@@ -206,3 +206,67 @@ def build_marker_catalog(
         )
 
     return markers
+
+def build_marker_translation_request(
+    markers: List[BoundaryMarker]
+) -> dict:
+    """
+    Build a structured request for generating Persian equivalents
+    of English boundary markers.
+
+    The generated equivalents are suggestions only.
+    They must not constrain the wording of later translations.
+    """
+
+    marker_items = [
+        {
+            "marker_id": marker.marker_id,
+            "sequence_id": marker.sequence_id,
+            "position": marker.position,
+            "source_phrase": marker.source_phrase,
+        }
+        for marker in markers
+    ]
+
+    return {
+        "task": "generate_marker_equivalents",
+        "source_language": "English",
+        "target_language": "Persian",
+
+        "instructions": [
+            "Process every marker independently.",
+            "Preserve each marker_id exactly as provided.",
+            "For each non-empty source_phrase, suggest 2 to 4 "
+            "natural Persian equivalents.",
+            "Briefly explain the contextual or semantic difference "
+            "between the suggested equivalents.",
+            "If a phrase is ambiguous without context, describe "
+            "the ambiguity.",
+            "Do not force one fixed translation for any marker.",
+            "The equivalents are suggestions only. During the actual "
+            "translation, choose the most appropriate wording freely "
+            "according to the full context.",
+            "Do not omit, merge, or reorder markers.",
+            "If source_phrase is empty, return an empty equivalents "
+            "list for that marker.",
+            "Return valid JSON only, without Markdown fences."
+        ],
+
+        "markers": marker_items,
+
+        "expected_response": {
+            "markers": [
+                {
+                    "marker_id": "S001-BEGIN",
+                    "equivalents": [
+                        {
+                            "text": "معادل فارسی",
+                            "usage_note": "توضیح کوتاه درباره کاربرد"
+                        }
+                    ],
+                    "ambiguity_note": None
+                }
+            ]
+        }
+    }
+
