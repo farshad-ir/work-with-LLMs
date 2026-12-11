@@ -613,24 +613,28 @@ def test_assemble_translation_parts_replaces_nested_values():
     assert arguments["action"] == "SPEAK"
     assert arguments["next_role"] == "SELLER"
 
-def test_build_translation_parts_rejects_oversized_unit():
+def test_build_translation_parts_accepts_oversized_unit():
+
+    long_text = (
+        "This is a sentence that exceeds the limit. "
+        * 500
+    )
 
     source = (
         "[1] | BUYER | MESSAGE\n"
-        "This is a sentence that exceeds the limit.\n"
+        + long_text
+        + "\n"
     )
 
     blocks = split_sequences(source)
 
-    try:
-        build_translation_parts(
-            blocks,
-            max_chars=10,
-        )
-        assert False, "Expected ValueError"
+    parts = build_translation_parts(
+        blocks,
+        max_chars=10,
+    )
 
-    except ValueError as exc:
-        assert "Semantic subdivision is required" in str(exc)
+    assert len(parts) == 1
+    assert parts[0].source_text == long_text
 
 def test_build_translation_parts_rejects_invalid_prompt_json():
 
