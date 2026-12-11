@@ -641,6 +641,117 @@ def test_build_translation_parts_accepts_oversized_unit():
         + parts[0].suffix
     ) == blocks[0].body
 
+
+
+def test_build_translation_parts_splits_long_body_at_paragraph_boundaries():
+
+    body = (
+        "First paragraph contains enough English text.\n\n"
+        "Second paragraph contains more English text.\n\n"
+        "Third paragraph contains the final English text.\n"
+    )
+
+    source = (
+        "[1] | BUYER | MESSAGE\n"
+        + body
+    )
+
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(
+        blocks,
+        max_chars=50,
+    )
+
+    assert len(parts) == 3
+
+    assert [
+        part.source_text
+        for part in parts
+    ] == [
+        "First paragraph contains enough English text.",
+        "Second paragraph contains more English text.",
+        "Third paragraph contains the final English text.",
+    ]
+
+    translations = {
+        part.part_id: part.source_text
+        for part in parts
+    }
+
+    rebuilt = assemble_translated_blocks(
+        blocks,
+        parts,
+        translations,
+    )
+
+    assert rebuilt == source
+
+
+
+def test_assemble_translation_parts_rejoins_split_json_string():
+
+    content = (
+        "First instruction paragraph is sufficiently long.\n\n"
+        "Second instruction paragraph is also sufficiently long.\n\n"
+        "Third instruction paragraph completes the content.\n"
+    )
+
+    messages = [
+        {
+            "role": "user",
+            "content": content,
+        }
+    ]
+
+    body = json.dumps(
+        messages,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    source = (
+        "[1] | SYSTEM | PROMPT\n"
+        + body
+        + "\n"
+    )
+
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(
+        blocks,
+        max_chars=50,
+    )
+
+    assert len(parts) == 3
+
+    assert all(
+        part.path == [0, "content"]
+        for part in parts
+    )
+
+    translations = {
+        part.part_id: part.source_text
+        for part in parts
+    }
+
+    rebuilt = assemble_translated_blocks(
+        blocks,
+        parts,
+        translations,
+    )
+
+    assert rebuilt == source
+
+    rebuilt_body = rebuilt.split("\n", 1)[1].strip()
+    rebuilt_messages = json.loads(rebuilt_body)
+
+    assert rebuilt_messages[0]["content"] == content
+
+
+
+
+
 def test_build_translation_parts_rejects_invalid_prompt_json():
 
     source = (
