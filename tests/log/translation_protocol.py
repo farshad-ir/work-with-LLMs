@@ -321,15 +321,10 @@ def parse_marker_translation_response(
         parsed = json.loads(content)
 
     except json.JSONDecodeError:
-        _add_translation_part(
-            parts,
-            block,
-            ["$body"],
-            block.body,
-            f"sequence[{block.sequence_id}].body",
-            max_chars,
+        raise ValueError(
+            "Marker response is not valid JSON."
         )
-        return
+
 
     if not isinstance(parsed, dict):
         raise ValueError(
