@@ -634,7 +634,12 @@ def test_build_translation_parts_accepts_oversized_unit():
     )
 
     assert len(parts) == 1
-    assert parts[0].source_text == long_text
+    
+    assert (
+        parts[0].prefix
+        + parts[0].source_text
+        + parts[0].suffix
+    ) == long_text
 
 def test_build_translation_parts_rejects_invalid_prompt_json():
 
