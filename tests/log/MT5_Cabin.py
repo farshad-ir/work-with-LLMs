@@ -206,7 +206,7 @@ class MT5Cabin:
             text="Command Type:"
         ).pack(side="left", padx=(0, 8))
         
-        self.command_type_var = tk.StringVar(value="TRANSLATE")
+        self.command_type_var = tk.StringVar(value="SQL-DIRECT")
         
         self.command_type_selector = ttk.Combobox(
             command_selector_frame,
