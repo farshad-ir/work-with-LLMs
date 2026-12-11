@@ -1,0 +1,101 @@
+mycode-gateway $ pytest -q tests/log/test_translation_protocol.py
+....................FFF..F                                               [100%]
+=================================== FAILURES ===================================
+___________ test_build_translation_parts_splits_prompt_structurally ____________
+
+    def test_build_translation_parts_splits_prompt_structurally():
+    
+>       source = _make_prompt_source()
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/log/test_translation_protocol.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _make_prompt_source():
+>       inner_content = json.dumps(
+                        ^^^^
+            [
+                "ROLE_INSTRUCTION: Review the market.",
+                "BUYER: Analyze the available evidence.",
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+E       NameError: name 'json' is not defined. Did you forget to import 'json'?
+
+tests/log/test_translation_protocol.py:459: NameError
+___________ test_assemble_translation_parts_preserves_json_structure ___________
+
+    def test_assemble_translation_parts_preserves_json_structure():
+    
+>       source = _make_prompt_source()
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/log/test_translation_protocol.py:556: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _make_prompt_source():
+>       inner_content = json.dumps(
+                        ^^^^
+            [
+                "ROLE_INSTRUCTION: Review the market.",
+                "BUYER: Analyze the available evidence.",
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+E       NameError: name 'json' is not defined. Did you forget to import 'json'?
+
+tests/log/test_translation_protocol.py:459: NameError
+____________ test_assemble_translation_parts_replaces_nested_values ____________
+
+    def test_assemble_translation_parts_replaces_nested_values():
+    
+>       source = _make_prompt_source()
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/log/test_translation_protocol.py:577: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _make_prompt_source():
+>       inner_content = json.dumps(
+                        ^^^^
+            [
+                "ROLE_INSTRUCTION: Review the market.",
+                "BUYER: Analyze the available evidence.",
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+E       NameError: name 'json' is not defined. Did you forget to import 'json'?
+
+tests/log/test_translation_protocol.py:459: NameError
+_____________ test_assemble_translation_parts_rejects_missing_part _____________
+
+    def test_assemble_translation_parts_rejects_missing_part():
+    
+>       source = _make_prompt_source()
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/log/test_translation_protocol.py:655: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _make_prompt_source():
+>       inner_content = json.dumps(
+                        ^^^^
+            [
+                "ROLE_INSTRUCTION: Review the market.",
+                "BUYER: Analyze the available evidence.",
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+E       NameError: name 'json' is not defined. Did you forget to import 'json'?
+
+tests/log/test_translation_protocol.py:459: NameError
+=========================== short test summary info ============================
+FAILED tests/log/test_translation_protocol.py::test_build_translation_parts_splits_prompt_structurally - NameError: name 'json' is not defined. Did you forget to import 'json'?
+FAILED tests/log/test_translation_protocol.py::test_assemble_translation_parts_preserves_json_structure - NameError: name 'json' is not defined. Did you forget to import 'json'?
+FAILED tests/log/test_translation_protocol.py::test_assemble_translation_parts_replaces_nested_values - NameError: name 'json' is not defined. Did you forget to import 'json'?
+FAILED tests/log/test_translation_protocol.py::test_assemble_translation_parts_rejects_missing_part - NameError: name 'json' is not defined. Did you forget to import 'json'?
+4 failed, 22 passed in 0.26s

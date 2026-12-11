@@ -5,6 +5,9 @@ from translation_protocol import (
     build_marker_translation_request,
     validate_marker_translation_response,
     parse_marker_translation_response,
+    TranslationPart,
+    build_translation_parts,
+    assemble_translated_blocks,
 )
 
 
@@ -450,3 +453,222 @@ def test_parse_marker_translation_response_rejects_non_string():
         assert False, "Expected ValueError"
     except ValueError as exc:
         assert "must be a string" in str(exc)
+
+
+def _make_prompt_source():
+    inner_content = json.dumps(
+        [
+            "ROLE_INSTRUCTION: Review the market.",
+            "BUYER: Analyze the available evidence.",
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    arguments = json.dumps(
+        {
+            "action": "SPEAK",
+            "next_role": "SELLER",
+            "instruction": "Analyze the Buyer's conclusion.",
+            "reason": "Additional evidence is required.",
+            "final_result": "Pending further data.",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    messages = [
+        {
+            "role": "system",
+            "content": "You are acting as CRITIC.",
+        },
+        {
+            "role": "user",
+            "content": inner_content,
+        },
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "function": {
+                        "arguments": arguments,
+                    }
+                }
+            ],
+        },
+    ]
+
+    body = json.dumps(
+        messages,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    return (
+        "[1] | SYSTEM | PROMPT\n"
+        + body
+        + "\n\n"
+    )
+
+def test_build_translation_parts_splits_prompt_structurally():
+
+    source = _make_prompt_source()
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(blocks)
+
+    assert [
+        part.part_id for part in parts
+    ] == [
+        "S001-P01",
+        "S001-P02",
+        "S001-P03",
+        "S001-P04",
+        "S001-P05",
+        "S001-P06",
+    ]
+
+    assert parts[0].source_text == (
+        "You are acting as CRITIC."
+    )
+
+    assert parts[1].source_text == (
+        "ROLE_INSTRUCTION: Review the market."
+    )
+
+    assert parts[2].source_text == (
+        "BUYER: Analyze the available evidence."
+    )
+
+    assert parts[3].source_text == (
+        "Analyze the Buyer's conclusion."
+    )
+
+    # Technical identifiers must not become translation units.
+    assert all(
+        part.source_text not in ("SPEAK", "SELLER")
+        for part in parts
+    )
+
+def test_assemble_translation_parts_preserves_json_structure():
+
+    source = _make_prompt_source()
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(blocks)
+
+    # Identity translation must reproduce the original source.
+    translations = {
+        part.part_id: part.source_text
+        for part in parts
+    }
+
+    rebuilt = assemble_translated_blocks(
+        blocks,
+        parts,
+        translations,
+    )
+
+    assert rebuilt == source
+
+def test_assemble_translation_parts_replaces_nested_values():
+
+    source = _make_prompt_source()
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(blocks)
+
+    translations = {
+        part.part_id: f"ترجمه {index + 1}"
+        for index, part in enumerate(parts)
+    }
+
+    rebuilt = assemble_translated_blocks(
+        blocks,
+        parts,
+        translations,
+    )
+
+    rebuilt_body = rebuilt.split("\n", 1)[1].strip()
+    messages = json.loads(rebuilt_body)
+
+    assert messages[0]["content"] == "ترجمه 1"
+
+    nested_content = json.loads(
+        messages[1]["content"]
+    )
+
+    assert nested_content == [
+        "ترجمه 2",
+        "ترجمه 3",
+    ]
+
+    arguments = json.loads(
+        messages[2]["tool_calls"][0]["function"]["arguments"]
+    )
+
+    assert arguments["instruction"] == "ترجمه 4"
+    assert arguments["reason"] == "ترجمه 5"
+    assert arguments["final_result"] == "ترجمه 6"
+
+    assert arguments["action"] == "SPEAK"
+    assert arguments["next_role"] == "SELLER"
+
+def test_build_translation_parts_rejects_oversized_unit():
+
+    source = (
+        "[1] | BUYER | MESSAGE\n"
+        "This is a sentence that exceeds the limit.\n"
+    )
+
+    blocks = split_sequences(source)
+
+    try:
+        build_translation_parts(
+            blocks,
+            max_chars=10,
+        )
+        assert False, "Expected ValueError"
+
+    except ValueError as exc:
+        assert "Semantic subdivision is required" in str(exc)
+
+def test_build_translation_parts_rejects_invalid_prompt_json():
+
+    source = (
+        "[1] | SYSTEM | PROMPT\n"
+        "This is not valid JSON.\n"
+    )
+
+    blocks = split_sequences(source)
+
+    try:
+        build_translation_parts(blocks)
+        assert False, "Expected ValueError"
+
+    except ValueError as exc:
+        assert "PROMPT is not valid JSON" in str(exc)
+
+def test_assemble_translation_parts_rejects_missing_part():
+
+    source = _make_prompt_source()
+    blocks = split_sequences(source)
+
+    parts = build_translation_parts(blocks)
+
+    translations = {
+        part.part_id: part.source_text
+        for part in parts[:-1]
+    }
+
+    try:
+        assemble_translated_blocks(
+            blocks,
+            parts,
+            translations,
+        )
+        assert False, "Expected ValueError"
+
+    except ValueError as exc:
+        assert "Translation ID mismatch" in str(exc)

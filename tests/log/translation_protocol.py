@@ -34,6 +34,18 @@ class BoundaryMarker:
     source_phrase: str
 
 
+
+@dataclass
+class TranslationPart:
+    part_id: str
+    sequence_id: str
+    source_path: str
+    path: List[Any]
+    source_text: str
+    context: str
+    prefix: str = ""
+    suffix: str = ""
+
 def split_sequences(source_text: str) -> List[SequenceBlock]:
     """
     Split a sequence-based log without changing its original content.
@@ -319,6 +331,479 @@ def parse_marker_translation_response(
         )
 
     return parsed
+
+
+def _split_outer_whitespace(text: str):
+    leading = len(text) - len(text.lstrip())
+    trailing = len(text) - len(text.rstrip())
+
+    end = len(text) - trailing if trailing else len(text)
+
+    return (
+        text[:leading],
+        text[leading:end],
+        text[end:],
+    )
+
+def _add_translation_part(
+    parts,
+    block,
+    path,
+    source_text,
+    context,
+    max_chars,
+):
+    prefix, core, suffix = _split_outer_whitespace(
+        source_text
+    )
+
+    if not core:
+        return
+
+    if len(core) > max_chars:
+        raise ValueError(
+            f"{block.sequence_id}: translation unit exceeds "
+            f"the maximum size ({len(core)} > {max_chars}). "
+            "Semantic subdivision is required."
+        )
+
+    part_number = 1 + sum(
+        part.sequence_id == block.sequence_id
+        for part in parts
+    )
+
+    part_id = (
+        f"S{int(block.sequence_id):03d}-P{part_number:02d}"
+        if block.sequence_id.isdigit()
+        else f"S{block.sequence_id}-P{part_number:02d}"
+    )
+
+    parts.append(
+        TranslationPart(
+            part_id=part_id,
+            sequence_id=block.sequence_id,
+            source_path=context,
+            path=list(path),
+            source_text=core,
+            context=context,
+            prefix=prefix,
+            suffix=suffix,
+        )
+    )
+
+def _collect_json_string_parts(
+    value,
+    path,
+    block,
+    parts,
+    max_chars,
+    context,
+):
+    reserved_keys = {
+        "action",
+        "next_role",
+        "name",
+        "id",
+        "type",
+        "tool_call_id",
+        "role",
+        "status",
+        "limit",
+    }
+
+    if isinstance(value, str):
+        _add_translation_part(
+            parts,
+            block,
+            path,
+            value,
+            context,
+            max_chars,
+        )
+        return
+
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _collect_json_string_parts(
+                item,
+                path + [index],
+                block,
+                parts,
+                max_chars,
+                f"{context}[{index}]",
+            )
+        return
+
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).lower() in reserved_keys:
+                continue
+
+            _collect_json_string_parts(
+                item,
+                path + [key],
+                block,
+                parts,
+                max_chars,
+                f"{context}.{key}",
+            )
+
+def _extract_prompt_parts(
+    block,
+    parts,
+    max_chars,
+):
+    prefix, body, suffix = _split_outer_whitespace(
+        block.body
+    )
+
+    try:
+        messages = json.loads(body)
+
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Sequence {block.sequence_id}: "
+            f"PROMPT is not valid JSON: {exc.msg}"
+        ) from exc
+
+    if not isinstance(messages, list):
+        raise ValueError(
+            f"Sequence {block.sequence_id}: "
+            "PROMPT must contain a JSON message array."
+        )
+
+    for message_index, message in enumerate(messages):
+
+        if not isinstance(message, dict):
+            raise ValueError(
+                f"Sequence {block.sequence_id}: "
+                f"message {message_index} is not an object."
+            )
+
+        role = message.get("role", "unknown")
+        content = message.get("content")
+
+        if isinstance(content, str):
+
+            nested = None
+
+            if role == "user":
+                try:
+                    nested = json.loads(content)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+            if (
+                isinstance(nested, list)
+                and all(isinstance(item, str) for item in nested)
+            ):
+                for item_index, item in enumerate(nested):
+                    _add_translation_part(
+                        parts,
+                        block,
+                        [
+                            message_index,
+                            "content",
+                            "$json",
+                            item_index,
+                        ],
+                        item,
+                        (
+                            f"messages[{message_index}]."
+                            f"content[{item_index}], role={role}"
+                        ),
+                        max_chars,
+                    )
+
+            else:
+                _add_translation_part(
+                    parts,
+                    block,
+                    [message_index, "content"],
+                    content,
+                    (
+                        f"messages[{message_index}].content, "
+                        f"role={role}"
+                    ),
+                    max_chars,
+                )
+
+        tool_calls = message.get("tool_calls")
+
+        if isinstance(tool_calls, list):
+            for call_index, tool_call in enumerate(tool_calls):
+
+                arguments = (
+                    tool_call.get("function", {}).get("arguments")
+                    if isinstance(tool_call, dict)
+                    else None
+                )
+
+                if not isinstance(arguments, str):
+                    continue
+
+                try:
+                    parsed_arguments = json.loads(arguments)
+
+                except json.JSONDecodeError:
+                    _add_translation_part(
+                        parts,
+                        block,
+                        [
+                            message_index,
+                            "tool_calls",
+                            call_index,
+                            "function",
+                            "arguments",
+                        ],
+                        arguments,
+                        (
+                            f"messages[{message_index}]."
+                            f"tool_calls[{call_index}].arguments"
+                        ),
+                        max_chars,
+                    )
+                    continue
+
+                _collect_json_string_parts(
+                    parsed_arguments,
+                    [
+                        message_index,
+                        "tool_calls",
+                        call_index,
+                        "function",
+                        "arguments",
+                        "$json",
+                    ],
+                    block,
+                    parts,
+                    max_chars,
+                    (
+                        f"messages[{message_index}]."
+                        f"tool_calls[{call_index}].arguments"
+                    ),
+                )
+
+def build_translation_parts(
+    blocks: List[SequenceBlock],
+    max_chars: int = 5000,
+) -> List[TranslationPart]:
+    """
+    Extract translation units without cutting text arbitrarily.
+
+    PROMPT blocks are parsed structurally.
+    Other sequence bodies remain single translation units.
+    PREAMBLE is preserved but excluded from translation.
+    """
+
+    if not isinstance(max_chars, int) or max_chars <= 0:
+        raise ValueError(
+            "max_chars must be a positive integer."
+        )
+
+    parts = []
+
+    for block in blocks:
+
+        if block.sequence_id == "PREAMBLE":
+            continue
+
+        if block.event_type == "PROMPT":
+            _extract_prompt_parts(
+                block,
+                parts,
+                max_chars,
+            )
+            continue
+
+        _add_translation_part(
+            parts,
+            block,
+            ["$body"],
+            block.body,
+            f"sequence[{block.sequence_id}].body",
+            max_chars,
+        )
+
+    return parts
+
+def _set_json_path(current, path, new_value):
+    if not path:
+        return new_value
+
+    key = path[0]
+
+    if key == "$json":
+        try:
+            parsed = json.loads(current)
+
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise ValueError(
+                "Cannot decode nested JSON while rebuilding."
+            ) from exc
+
+        parsed = _set_json_path(
+            parsed,
+            path[1:],
+            new_value,
+        )
+
+        return json.dumps(
+            parsed,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    if isinstance(current, dict):
+        if key not in current:
+            raise ValueError(
+                f"JSON path key does not exist: {key}"
+            )
+
+        current[key] = _set_json_path(
+            current[key],
+            path[1:],
+            new_value,
+        )
+
+        return current
+
+    if isinstance(current, list):
+        if not isinstance(key, int) or not 0 <= key < len(current):
+            raise ValueError(
+                f"Invalid JSON array index: {key}"
+            )
+
+        current[key] = _set_json_path(
+            current[key],
+            path[1:],
+            new_value,
+        )
+
+        return current
+
+    raise ValueError(
+        f"Cannot navigate JSON path at: {key}"
+    )
+
+def assemble_translated_blocks(
+    blocks: List[SequenceBlock],
+    parts: List[TranslationPart],
+    translations: Dict[str, str],
+) -> str:
+    """
+    Rebuild the complete source using translated part values.
+
+    Missing, duplicate or unexpected translation IDs are rejected.
+    """
+
+    expected_ids = [part.part_id for part in parts]
+
+    if len(expected_ids) != len(set(expected_ids)):
+        raise ValueError(
+            "Translation parts contain duplicate IDs."
+        )
+
+    if not isinstance(translations, dict):
+        raise ValueError(
+            "Translations must be a dictionary."
+        )
+
+    if set(translations) != set(expected_ids):
+        missing = set(expected_ids) - set(translations)
+        unexpected = set(translations) - set(expected_ids)
+
+        raise ValueError(
+            f"Translation ID mismatch. "
+            f"Missing: {sorted(missing)}; "
+            f"unexpected: {sorted(unexpected)}"
+        )
+
+    for part_id, translated_text in translations.items():
+        if (
+            not isinstance(translated_text, str)
+            or not translated_text.strip()
+        ):
+            raise ValueError(
+                f"{part_id}: translation is empty or invalid."
+            )
+
+    parts_by_sequence = {}
+
+    for part in parts:
+        parts_by_sequence.setdefault(
+            part.sequence_id, []
+        ).append(part)
+
+    output = []
+
+    for block in blocks:
+
+        sequence_parts = parts_by_sequence.get(
+            block.sequence_id,
+            [],
+        )
+
+        if not sequence_parts:
+            output.append(
+                block.header + block.body
+            )
+            continue
+
+        if sequence_parts[0].path == ["$body"]:
+            part = sequence_parts[0]
+
+            translated_body = (
+                part.prefix
+                + translations[part.part_id]
+                + part.suffix
+            )
+
+            output.append(
+                block.header + translated_body
+            )
+            continue
+
+        prefix, body, suffix = _split_outer_whitespace(
+            block.body
+        )
+
+        try:
+            payload = json.loads(body)
+
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Sequence {block.sequence_id}: "
+                "cannot rebuild invalid PROMPT JSON."
+            ) from exc
+
+        for part in sequence_parts:
+            replacement = (
+                part.prefix
+                + translations[part.part_id]
+                + part.suffix
+            )
+
+            payload = _set_json_path(
+                payload,
+                part.path,
+                replacement,
+            )
+
+        rebuilt_body = json.dumps(
+            payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+        output.append(
+            block.header
+            + prefix
+            + rebuilt_body
+            + suffix
+        )
+
+    return "".join(output)
 
 
 def validate_marker_translation_response(
