@@ -1,3 +1,4 @@
+import json
 
 from translation_protocol import (
     split_sequences,
