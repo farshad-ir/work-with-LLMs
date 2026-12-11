@@ -6,7 +6,7 @@ from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 from datetime import datetime
 import html
-
+import translation_protocol as translation_protocol
 
 APP_TITLE = "MT5 Cabin 0.1"
 
@@ -1088,6 +1088,104 @@ class MT5Cabin:
 
         return False
 
+    def start_translation(self):
+
+        source_text = self.get_translation_source_text()
+
+        if not source_text.strip():
+            raise CabinError("The selected file is empty.")
+
+        blocks = translation_protocol.split_sequences(
+            source_text
+        )
+
+        markers = translation_protocol.build_marker_catalog(
+            blocks
+        )
+
+        marker_request = (
+            translation_protocol.build_marker_translation_request(
+                markers
+            )
+        )
+
+        # Cabin-specific instructions:
+        # More than one equivalent is requested when possible.
+        marker_request["instructions"] = [
+            "Process every marker independently.",
+            "Preserve every marker_id exactly.",
+            "For each non-empty source_phrase, suggest "
+            "more than one natural Persian equivalent whenever possible.",
+            "If only one equivalent is genuinely available, "
+            "return that one equivalent.",
+            "For each equivalent, provide a short usage_note.",
+            "Explain ambiguity when relevant.",
+            "Do not omit, merge, or reorder markers.",
+            "For an empty source_phrase, return an empty equivalents list.",
+            "Return valid JSON only, without Markdown fences."
+        ]
+
+        question = (
+            "Generate Persian equivalents for the English boundary "
+            "phrases in the following JSON request.\n\n"
+            "Do not translate the complete source document yet.\n"
+            "Return only the requested JSON response.\n\n"
+            + json.dumps(
+                marker_request,
+                ensure_ascii=False,
+                indent=2
+            )
+        )
+
+        data = {
+            "commands": [
+                {
+                    "command": "CONSULT-LLM",
+                    "inquiry": {
+                        "question": question
+                    },
+                    "status": ""
+                }
+            ]
+        }
+
+        state = self.get_state()
+        request_id = self.get_current_request()
+
+        if state != "IDLE":
+            raise CabinError(
+                f"Gateway is not IDLE. Current state: {state}"
+            )
+
+        if request_id:
+            raise CabinError(
+                "A current request already exists."
+            )
+
+        if self.get_pending_command():
+            raise CabinError(
+                "commands.json already contains an unprocessed command."
+            )
+
+        atomic_write_json(self.commands_file, data)
+
+        self.translation_session = {
+            "source_text": source_text,
+            "blocks": blocks,
+            "markers": markers,
+            "marker_request": marker_request,
+            "stage": "WAITING_FOR_MARKERS"
+        }
+
+        self.refresh()
+
+        messagebox.showinfo(
+            "Translation",
+            f"Marker request sent.\n"
+            f"Sequences: {sum(b.sequence_id != 'PREAMBLE' for b in blocks)}\n"
+            f"Markers: {len(markers)}"
+        )
+    
     # --------------------------------------------------
     # Send command
     # --------------------------------------------------
@@ -1095,6 +1193,10 @@ class MT5Cabin:
     def send_command(self):
 
         try:
+            if self.command_type_var.get() == "TRANSLATE":
+                self.start_translation()
+                return
+            
             data = self.build_command_data()
             for command in data["commands"]:
                 command.pop("result", None)
