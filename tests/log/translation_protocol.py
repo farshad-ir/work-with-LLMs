@@ -504,11 +504,16 @@ def _extract_prompt_parts(
     try:
         messages = json.loads(body)
 
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            f"Sequence {block.sequence_id}: "
-            f"PROMPT is not valid JSON: {exc.msg}"
-        ) from exc
+    except json.JSONDecodeError:
+        _add_translation_part(
+            parts,
+            block,
+            ["$body"],
+            block.body,
+            f"sequence[{block.sequence_id}].body",
+            max_chars,
+        )
+        return
 
     if not isinstance(messages, list):
         raise ValueError(
