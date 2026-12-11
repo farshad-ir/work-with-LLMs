@@ -361,12 +361,6 @@ def _add_translation_part(
     if not core:
         return
 
-    if len(core) > max_chars:
-        raise ValueError(
-            f"{block.sequence_id}: translation unit exceeds "
-            f"the maximum size ({len(core)} > {max_chars}). "
-            "Semantic subdivision is required."
-        )
 
     part_number = 1 + sum(
         part.sequence_id == block.sequence_id
@@ -597,10 +591,6 @@ def build_translation_parts(
     PREAMBLE is preserved but excluded from translation.
     """
 
-    if not isinstance(max_chars, int) or max_chars <= 0:
-        raise ValueError(
-            "max_chars must be a positive integer."
-        )
 
     parts = []
 
