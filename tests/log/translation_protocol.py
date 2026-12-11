@@ -320,11 +320,16 @@ def parse_marker_translation_response(
     try:
         parsed = json.loads(content)
 
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            f"Invalid JSON response: {exc.msg} "
-            f"(line {exc.lineno}, column {exc.colno})."
-        ) from exc
+    except json.JSONDecodeError:
+        _add_translation_part(
+            parts,
+            block,
+            ["$body"],
+            block.body,
+            f"sequence[{block.sequence_id}].body",
+            max_chars,
+        )
+        return
 
     if not isinstance(parsed, dict):
         raise ValueError(
