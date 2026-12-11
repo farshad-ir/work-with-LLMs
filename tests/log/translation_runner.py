@@ -52,6 +52,38 @@ def read_json(path: Path):
     return json.loads(read_text_auto(path))
 
 
+
+
+
+def load_env() -> Path:
+    env_path = Path(__file__).resolve().parent / ".env"
+
+    if not env_path.is_file():
+        raise RuntimeError(f".env file not found:\n{env_path}")
+
+    values = {}
+
+    for line in read_text_auto(env_path).splitlines():
+        line = line.strip()
+
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+
+    root_value = values.get("MT5_GATEWAY_ROOT", "").strip()
+
+    if not root_value:
+        raise RuntimeError(
+            "MT5_GATEWAY_ROOT is missing from .env"
+        )
+
+    root = Path(root_value).expanduser()
+
+    return root.resolve()
+
+
 # ------------------------------------------------------------
 # Gateway paths and status
 # ------------------------------------------------------------
@@ -438,12 +470,6 @@ def main():
     )
 
     parser.add_argument(
-        "--root",
-        required=True,
-        help="MT5_GATEWAY_ROOT from Cabin .env",
-    )
-
-    parser.add_argument(
         "--source",
         required=True,
         help="Full path to the source file selected in Cabin Viewer",
@@ -464,8 +490,10 @@ def main():
     args = parser.parse_args()
 
     try:
+        root = load_env()
+
         runner = TranslationRunner(
-            root=Path(args.root),
+            root=root,
             source=Path(args.source),
             request_timeout=args.request_timeout,
             response_timeout=args.response_timeout,
