@@ -15,7 +15,7 @@
 
 
 #include <JAson.mqh>
-
+#include "MT5-ExecutionController.mqh"
 
 enum GatewayState
 {
@@ -62,6 +62,9 @@ class CMT5Gateway
 {
 private:
 
+
+   CExecutionController my_eController;
+   
    string m_clientId;
    string m_requestId;
    string m_lastRequestId;
@@ -91,7 +94,7 @@ private:
    bool m_mt5ResendPending;
    CJAVal m_cabin_command;
    int anum ;
-
+   bool xFirst;
 
 
 
@@ -1788,7 +1791,9 @@ private:
          
             Print("[COMMANDS] Command dispatched to Expert: ", command);
             processedCount++;
-         
+            
+
+            
             continue;
          }
 
@@ -1822,8 +1827,43 @@ private:
             return false;
          }
          
+         //Farshad
+         if( command == "CONSULT-LLM") {
+            Print("========== CONSULT-LLM received ==========");
+            
+            CJAVal bodyObj;
+            bodyObj.Deserialize(body); // Now body is proven valid by the snippet above
+            
+            // Easy extraction using the pointer fix:
+            CJAVal* inquiry_ptr = bodyObj["inquiry"];
+            if(CheckPointer(inquiry_ptr) != POINTER_INVALID){
+               string question = (*inquiry_ptr).FindKey("question").ToStr();
+               Print("question: ", question);
+            }
+            else
+               Print("question: POINTER_INVALID");
+            
+
+            
+            /*        
+            CJAVal inquiry = root["commands"].FindKey("inquiry");
+            CJAVal sequence = inquiry.FindKey("sequence");
+   
+            string question = inquiry["question"].ToStr();
+            string sequence_str = sequence["sequence"].ToStr(); 
+            */
+            if(xFirst){
+               my_eController.Initialize("LLM-LQ/LLM-B");
+               xFirst = false;
+            }
+            if(!my_eController.BeginOperation("CONSULT_LLM_TRANSLATION"))
+               return false;
+            Print("========== OPERATION STARTED ==========");
+            my_eController.BeginStep("FIRST_REQUEST");
+            
          
-         
+         }
+         //Farshad_End
          Print("[COMMANDS] Executing command: ", command);
 
          m_lastRequestId = "";
@@ -1845,6 +1885,14 @@ private:
                }
          
                Print("[COMMANDS] Pending request saved. request_id=", m_requestId);
+               
+               //Farshad
+               if(m_requestId != ""){
+                  my_eController.AssociateRequestId("FIRST_REQUEST", m_requestId);
+                  Print("[FARSHAD] requestID associated=", m_requestId);
+               }
+               //Farshad_End
+            
             }
             else
             {
@@ -2333,6 +2381,7 @@ public:
       m_controlFile = m_controlDir + "/control.json";
       m_mt5ResendPending = false;
       anum = 0 ;
+      xFirst = true;
 
       if(!GatewayEnsureFolder("LLM-LQ") ||
          !GatewayEnsureFolder(m_rootDir) ||
