@@ -655,7 +655,7 @@ void OnTimer()
       currentStep == "INITIAL_DEBATE" ||
       StringFind(currentStep, "START_DEBATE_") == 0;
 
-   int requiredInterval = debateStepRunning ? 15 : 5;
+   int requiredInterval = debateStepRunning ? 1 : 1;
 
    if(CurrentTimerInterval != requiredInterval)
    {
@@ -1070,7 +1070,7 @@ bool HandleCabinOrder()
    Print("[CABIN] ", order.Serialize());
    
    string cabinCommand = order["command"].ToStr();
-
+ 
    // -----------------------------------------
    // LLM-GROUP
    // -----------------------------------------
@@ -1449,6 +1449,7 @@ bool HandleCabinOrder()
 
 
    }
+   return false;
 }
 
 
@@ -2572,3 +2573,4 @@ void Simulation()
       }
    }
 }
+
