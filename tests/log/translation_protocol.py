@@ -295,18 +295,46 @@ def parse_marker_translation_response(
 
     Raises ValueError when parsing fails.
     """
-
     if not isinstance(raw_response, str):
         raise ValueError(
             "Raw response must be a string."
         )
 
     content = raw_response.strip()
-
     if not content:
         raise ValueError(
             "Raw response is empty."
         )
+
+
+
+
+
+    # --- NEW: Attempt to parse raw JSON string (if LLM returns JSON without fences) ---
+    if content.startswith("{"):
+        try:
+            parsed = json.loads(content)
+            # Verify it has the expected top-level structure.
+            if isinstance(parsed, dict) and "markers" in parsed:
+                return parsed
+        except json.JSONDecodeError:
+            # If direct parsing fails (e.g. control characters), try cleaning the string.
+            try:
+                # Remove control characters (0x00-0x1F) which json.loads cannot handle.
+                cleaned = re.sub(r'[\x00-\x1f]', '', content)
+                parsed = json.loads(cleaned)
+                if isinstance(parsed, dict) and "markers" in parsed:
+                    return parsed
+            except json.JSONDecodeError:
+                # If cleaning fails, fall through to fence parsing below.
+                pass
+    # ----------------------------------------------------------
+
+
+
+
+
+
 
     fence_match = re.fullmatch(
         r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n?```",
