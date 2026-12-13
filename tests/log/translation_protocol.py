@@ -802,18 +802,88 @@ def _extract_prompt_parts(
                     ),
                 )
 
+
+def _final_check_json_parts(
+    value,
+    path,
+    block,
+    parts,
+    max_chars,
+    context,
+    existing_paths,
+):
+    """
+    Final safety net: find long natural-language JSON string values
+    that were not selected by the primary extraction algorithm.
+    """
+
+    reserved_keys = {
+        "name",
+        "action",
+        "next_role",
+        "role",
+        "id",
+        "type",
+        "status",
+        "tool_call_id",
+        "tool_calls",
+        "function",
+        "model",
+        "created_at",
+        "limit",
+    }
+
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).lower() in reserved_keys:
+                continue
+
+            _final_check_json_parts(
+                item,
+                path + [key],
+                block,
+                parts,
+                max_chars,
+                f"{context}.{key}",
+                existing_paths,
+            )
+
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _final_check_json_parts(
+                item,
+                path + [index],
+                block,
+                parts,
+                max_chars,
+                f"{context}[{index}]",
+                existing_paths,
+            )
+
+    elif isinstance(value, str):
+        path_key = tuple(path)
+
+        if path_key in existing_paths:
+            return
+
+        if len(_natural_words(value)) <= 8:
+            return
+
+        _add_translation_part(
+            parts,
+            block,
+            path,
+            value,
+            context,
+            max_chars,
+        )
+
+        existing_paths.add(path_key)
+        
 def build_translation_parts(
     blocks: List[SequenceBlock],
     max_chars: int = 5000,
 ) -> List[TranslationPart]:
-    """
-    Extract translation units without cutting text arbitrarily.
-
-    PROMPT blocks are parsed structurally.
-    Other sequence bodies remain single translation units.
-    PREAMBLE is preserved but excluded from translation.
-    """
-
 
     parts = []
 
@@ -822,21 +892,66 @@ def build_translation_parts(
         if block.sequence_id == "PREAMBLE":
             continue
 
+        existing_paths = {
+            tuple(part.path)
+            for part in parts
+            if part.sequence_id == block.sequence_id
+        }
+
         if block.event_type == "PROMPT":
             _extract_prompt_parts(
                 block,
                 parts,
                 max_chars,
             )
+
+            existing_paths = {
+                tuple(part.path)
+                for part in parts
+                if part.sequence_id == block.sequence_id
+            }
+
+            try:
+                payload = json.loads(block.body.strip())
+            except json.JSONDecodeError:
+                continue
+
+            _final_check_json_parts(
+                payload,
+                [],
+                block,
+                parts,
+                max_chars,
+                f"sequence[{block.sequence_id}]",
+                existing_paths,
+            )
+
             continue
 
-        _add_translation_part(
-            parts,
+        # First preserve the existing behavior for non-JSON bodies.
+        try:
+            payload = json.loads(block.body.strip())
+
+        except json.JSONDecodeError:
+            _add_translation_part(
+                parts,
+                block,
+                ["$body"],
+                block.body,
+                f"sequence[{block.sequence_id}].body",
+                max_chars,
+            )
+            continue
+
+        # Final check for valid JSON in every other event type.
+        _final_check_json_parts(
+            payload,
+            [],
             block,
-            ["$body"],
-            block.body,
-            f"sequence[{block.sequence_id}].body",
+            parts,
             max_chars,
+            f"sequence[{block.sequence_id}]",
+            existing_paths,
         )
 
     return parts
@@ -987,7 +1102,7 @@ def assemble_translated_blocks(
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"Sequence {block.sequence_id}: "
-                "cannot rebuild invalid PROMPT JSON."
+                "cannot rebuild invalid JSON."
             ) from exc
 
         parts_by_path = {}
