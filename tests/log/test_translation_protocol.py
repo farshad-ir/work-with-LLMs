@@ -812,3 +812,35 @@ def test_marker_catalog_extracts_actual_prompt_content():
     assert markers[1].source_phrase == (
         "MT Adversarial Deliberation System MADS"
     )
+
+
+
+def test_remove_short_delimited_segments():
+    from translation_protocol import (
+        _remove_short_delimited_segments
+    )
+
+    source = (
+        '"role":"system",'
+        '"content":"You are acting as CRITIC '
+        'in the MADS deliberation system"'
+    )
+
+    result = _remove_short_delimited_segments(source)
+
+    assert result == (
+        "You are acting as CRITIC "
+        "in the MADS deliberation system"
+    )
+
+
+def test_remove_short_segments_preserves_undelimited_text():
+    from translation_protocol import (
+        _remove_short_delimited_segments
+    )
+
+    source = "System content here."
+
+    result = _remove_short_delimited_segments(source)
+
+    assert result == source
