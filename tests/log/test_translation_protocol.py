@@ -801,12 +801,15 @@ def test_marker_catalog_extracts_actual_prompt_content():
     )
 
     blocks = split_sequences(source)
-    markers = build_marker_catalog(blocks)
+    markers = build_marker_catalog(
+        blocks,
+        word_count=5,
+    )
 
     assert markers[0].source_phrase == (
         "You are acting as CRITIC"
     )
 
     assert markers[1].source_phrase == (
-        "System MADS"
+        "the Adversarial Deliberation System MADS"
     )
