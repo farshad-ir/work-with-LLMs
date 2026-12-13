@@ -310,20 +310,40 @@ class TranslationRunner:
 
 
 
-    def build_marker_followup_command(self, single_markers):
+
+    def build_marker_followup_command(
+        self,
+        single_markers,
+        original_marker_items,
+    ):
         marker_request = (
             translation_protocol.build_marker_translation_request(
                 single_markers
             )
         )
 
+        original_by_id = {
+            item["marker_id"]: item
+            for item in original_marker_items
+        }
+
+        for item in marker_request["markers"]:
+            original = original_by_id[item["marker_id"]]
+
+            item["existing_equivalents"] = (
+                original.get("equivalents", [])
+            )
+
         marker_request["instructions"] = [
             "Process only the markers provided in this request.",
             "Preserve every marker_id exactly.",
             "Each marker already has one Persian equivalent.",
+            "Read the existing_equivalents provided for each marker.",
             "Suggest additional natural Persian equivalents "
-            "that are genuinely different from the existing one.",
-            "Do not repeat the existing equivalent.",
+            "that are genuinely different from all existing ones.",
+            "Do not omit or change any existing equivalent.",
+            "Return both the existing equivalents and any "
+            "additional equivalents in the equivalents list.",
             "If no additional equivalent is available, return "
             "the existing equivalent unchanged.",
             "For every equivalent, provide a short usage_note.",
@@ -335,7 +355,7 @@ class TranslationRunner:
             "This is a follow-up request for markers that received "
             "only one Persian equivalent.\n\n"
             "Try to provide additional natural equivalents.\n"
-            "Do not omit or change the existing equivalent.\n\n"
+            "Preserve all existing equivalents.\n\n"
             + json.dumps(
                 marker_request,
                 ensure_ascii=False,
@@ -354,11 +374,6 @@ class TranslationRunner:
                 }
             ]
         }
-
-
-
-
-
 
    
     # --------------------------------------------------------
@@ -736,7 +751,8 @@ class TranslationRunner:
             try:
                 followup_command = (
                     self.build_marker_followup_command(
-                        followup_markers
+                        followup_markers,
+                        single_markers,
                     )
                 )
 
@@ -774,18 +790,33 @@ class TranslationRunner:
                     for item in marker_data["markers"]
                 }
 
+
                 for item in followup_data["markers"]:
                     marker_id = item["marker_id"]
-                    new_equivalents = item["equivalents"]
 
                     old_equivalents = (
                         original_by_id[marker_id]["equivalents"]
                     )
 
-                    if len(new_equivalents) > 1:
-                        original_by_id[marker_id]["equivalents"] = (
-                            new_equivalents
-                        )
+                    new_equivalents = item["equivalents"]
+
+                    merged = []
+                    seen = set()
+
+                    for equivalent in (
+                        old_equivalents + new_equivalents
+                    ):
+                        text = equivalent["text"].strip()
+                        normalized = text.casefold()
+
+                        if normalized in seen:
+                            continue
+
+                        seen.add(normalized)
+                        merged.append(equivalent)
+
+                    original_by_id[marker_id]["equivalents"] = merged
+
 
                 print(
                     "Marker follow-up completed. "
