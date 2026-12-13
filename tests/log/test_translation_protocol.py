@@ -810,9 +810,8 @@ def test_marker_catalog_extracts_actual_prompt_content():
         "You are acting as CRITIC"
     )
     assert markers[1].source_phrase == (
-        "MT Adversarial Deliberation System MADS"
+        "in Adversarial Deliberation System MADS"
     )
-
 
 
 def test_remove_short_delimited_segments():
@@ -844,3 +843,89 @@ def test_remove_short_segments_preserves_undelimited_text():
     result = _remove_short_delimited_segments(source)
 
     assert result == source
+
+def test_marker_pair_excludes_h1_identifier_and_tool_tail():
+
+    from translation_protocol import _extract_boundary_pair
+
+    messages = [
+        {
+            "role": "system",
+            "content": "You are acting as BUYER."
+        },
+        {
+            "role": "assistant",
+            "content": (
+                "Next Step: Request a larger batch "
+                "(e.g., 15) to ensure sequential "
+                "candle observation past H1 75."
+            ),
+            "tool_calls": [
+                {
+                    "id": "call-example",
+                    "type": "function",
+                    "function": {
+                        "name": "LLM-SELQ",
+                        "arguments": '{"limit": 15}'
+                    }
+                }
+            ]
+        },
+        {
+            "role": "tool",
+            "content": '{"h1_candles": 15}'
+        }
+    ]
+
+    source = (
+        "[19] | SYSTEM | PROMPT\n"
+        + json.dumps(messages)
+        + "\n"
+    )
+
+    blocks = split_sequences(source)
+
+    begin_phrase, end_phrase = _extract_boundary_pair(
+        blocks[0].body,
+        4
+    )
+
+    assert begin_phrase == "You are acting as BUYER"
+
+    assert end_phrase == (
+        "sequential candle observation past"
+    )
+
+
+def test_boundary_pair_requires_eight_non_overlapping_words():
+
+    from translation_protocol import _extract_boundary_pair
+
+    begin_phrase, end_phrase = _extract_boundary_pair(
+        "one two three four five six seven",
+        4
+    )
+
+    assert begin_phrase == ""
+    assert end_phrase == ""
+
+def test_boundary_pair_returns_exactly_four_words_each():
+
+    from translation_protocol import _extract_boundary_pair
+
+    source = (
+        "The market is moving upward "
+        "while the sellers remain active today."
+    )
+
+    begin_phrase, end_phrase = _extract_boundary_pair(
+        source,
+        4
+    )
+
+    assert begin_phrase == "The market is moving"
+    assert end_phrase == "sellers remain active today"
+
+    assert len(begin_phrase.split()) == 4
+    assert len(end_phrase.split()) == 4
+    
