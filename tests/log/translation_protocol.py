@@ -424,9 +424,10 @@ def parse_marker_translation_response(
     try:
         parsed = json.loads(content)
 
+
     except json.JSONDecodeError:
         raise ValueError(
-            "Marker response is not valid JSON."
+            "Invalid JSON response."
         )
 
 
@@ -603,16 +604,11 @@ def _extract_prompt_parts(
     try:
         messages = json.loads(body)
 
-    except json.JSONDecodeError:
-        _add_translation_part(
-            parts,
-            block,
-            ["$body"],
-            block.body,
-            f"sequence[{block.sequence_id}].body",
-            max_chars,
-        )
-        return
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Sequence {block.sequence_id}: "
+            "PROMPT is not valid JSON."
+        ) from exc
 
     if not isinstance(messages, list):
         raise ValueError(
