@@ -217,7 +217,6 @@ class TranslationRunner:
     # --------------------------------------------------------
     # Source and marker request
     # --------------------------------------------------------
-
     def read_source(self):
         if not self.source.is_file():
             raise RuntimeError(
@@ -225,26 +224,6 @@ class TranslationRunner:
             )
 
         content = read_text_auto(self.source)
-
-        if self.source.suffix.lower() == ".md":
-            content = content.replace("\\n\\n", "\n\n")
-            content = content.replace("\\n", "\n")
-
-            import re
-            content = re.sub(
-                r"\\[ \t]*(?=\r?$)",
-                "",
-                content,
-                flags=re.MULTILINE,
-            )
-
-        elif self.source.suffix.lower() == ".json":
-            parsed = json.loads(content)
-            content = json.dumps(
-                parsed,
-                ensure_ascii=False,
-                indent=2,
-            )
 
         if not content.strip():
             raise RuntimeError("The selected source file is empty.")
@@ -704,9 +683,39 @@ class TranslationRunner:
     # --------------------------------------------------------
 
     def run(self):
+       
         print("Translation Runner")
         print(f"Gateway root: {self.root}")
         print(f"Source file : {self.source}")
+
+        source_text = self.read_source()
+
+        if self.source.suffix.lower() != ".md":
+            raise RuntimeError(
+                "This test currently expects a Markdown source file."
+            )
+
+        output_path = self.source.with_name(
+            "SourceMarkdown.md"
+        )
+
+        output_path.write_text(
+            source_text,
+            encoding="utf-8",
+        )
+
+        print("\n" + "=" * 65)
+        print("SOURCE MARKDOWN CREATED")
+        print("=" * 65)
+        print(f"Source file : {self.source}")
+        print(f"Output file : {output_path}")
+        print(f"Characters  : {len(source_text)}")
+        print("Content     : Preserved exactly")
+        print("Gateway     : NOT USED")
+        print("Markers     : NOT STARTED")
+        print("Translation : NOT STARTED")
+
+        return
 
         if not self.gateway_dir.is_dir():
             raise RuntimeError(
