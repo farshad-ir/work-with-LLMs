@@ -405,6 +405,34 @@ class TranslationRunner:
                 "commands.json already contains an unprocessed command."
             )
 
+   
+    def wait_for_gateway_idle(self):
+        deadline = time.monotonic() + self.request_timeout
+
+        while time.monotonic() < deadline:
+            try:
+                state = self.get_state()
+                request_id = self.get_current_request()
+                pending = self.has_pending_command()
+
+                if (
+                    state == "IDLE"
+                    and request_id is None
+                    and not pending
+                ):
+                    print("Gateway is IDLE and ready.")
+                    return True
+
+            except Exception:
+                pass
+
+            time.sleep(self.poll_interval)
+
+        raise TimeoutError(
+            "Gateway did not return to a clean IDLE state "
+            "after the marker follow-up request."
+        )
+
     def wait_for_request_id(self):
         deadline = time.monotonic() + self.request_timeout
 
@@ -704,13 +732,6 @@ class TranslationRunner:
         )
 
 
-
-
-
-
-
-
-
         # Validate marker response using protocol
         try:
             translation_protocol.validate_marker_translation_response(
@@ -748,6 +769,11 @@ class TranslationRunner:
                 )
             ]
 
+
+           
+
+            followup_sent = False
+
             try:
                 followup_command = (
                     self.build_marker_followup_command(
@@ -762,6 +788,8 @@ class TranslationRunner:
                     self.commands_file,
                     followup_command,
                 )
+
+                followup_sent = True
 
                 print("Marker follow-up request written.")
 
@@ -790,7 +818,6 @@ class TranslationRunner:
                     for item in marker_data["markers"]
                 }
 
-
                 for item in followup_data["markers"]:
                     marker_id = item["marker_id"]
 
@@ -817,7 +844,6 @@ class TranslationRunner:
 
                     original_by_id[marker_id]["equivalents"] = merged
 
-
                 print(
                     "Marker follow-up completed. "
                     "Original equivalents retained where "
@@ -825,11 +851,21 @@ class TranslationRunner:
                 )
 
             except Exception as exc:
+
                 print(
                     "WARNING: Marker follow-up failed. "
                     "Original marker equivalents will be used. "
                     f"Reason: {exc}"
                 )
+
+                if followup_sent:
+                    self.wait_for_gateway_idle()
+
+                    print(
+                        "Gateway is clean and IDLE. "
+                        "Continuing with original marker equivalents."
+                    )
+
 
         marker_equivalents = marker_data
 
