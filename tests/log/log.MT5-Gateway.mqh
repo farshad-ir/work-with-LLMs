@@ -1835,7 +1835,7 @@ private:
                my_eController.Initialize("LLM-LQ/LLM-B");
                xFirst = false;
             }
-            /*
+            
             CJAVal bodyObj;
             bodyObj.Deserialize(body); // Now body is proven valid by the snippet above
             
@@ -1849,7 +1849,7 @@ private:
             else
                Print("question: POINTER_INVALID");
             //This works and prints the question
-            */
+            
           
                      
             // --- 1. EXECUTE REQUEST ---
