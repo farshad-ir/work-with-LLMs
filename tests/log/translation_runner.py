@@ -417,7 +417,7 @@ class TranslationRunner:
 
                 if (
                     state == "IDLE"
-                    and request_id is None
+                    and not request_id
                     and not pending
                 ):
                     print("Gateway is IDLE and ready.")
