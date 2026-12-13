@@ -146,18 +146,37 @@ def _natural_words(text: str) -> List[str]:
 
 def _remove_short_delimited_segments(text: str) -> str:
     """
-    Remove segments containing at most four natural-language words
-    when they are separated by structural delimiters.
+    Remove only short segments enclosed by structural delimiters.
+    Preserve undelimited natural-language text.
     """
 
     delimiters = r'[",:{}\[\]|;]'
-    segments = re.split(delimiters, text)
+
+    if not re.search(delimiters, text):
+        return text
+        
+    matches = list(
+        re.finditer(delimiters, text)
+    )
+
+    if not matches:
+        return text
 
     retained = []
+    last_position = 0
 
-    for segment in segments:
+    for match in matches:
+        segment = text[last_position:match.start()]
+
         if len(_natural_words(segment)) > 4:
             retained.append(segment)
+
+        last_position = match.end()
+
+    final_segment = text[last_position:]
+
+    if len(_natural_words(final_segment)) > 4:
+        retained.append(final_segment)
 
     return " ".join(retained)
 
