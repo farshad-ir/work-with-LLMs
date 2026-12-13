@@ -376,17 +376,63 @@ class TranslationRunner:
 
         return None
 
+
     def wait_for_response(self, request_id):
 
-        print("Waiting for the matching response...")
+        print(f"Waiting for response with request_id={request_id}...")
 
-        while true:
+        while True:
             result = self.find_matching_response(request_id)
 
             if result:
-                return result
+                response_path, response_data = result
+
+                print("\nMatching response found:")
+                print(f"File       : {response_path.name}")
+                print(f"Request ID : {response_data.get('request_id')}")
+                print(f"Status     : {response_data.get('status')}")
+
+                return response_path, response_data
 
             time.sleep(self.poll_interval)
+
+
+    def build_translation_question(
+        self,
+        part,
+        blocks,
+        marker_equivalents,
+    ):
+        sequence = next(
+            block
+            for block in blocks
+            if block.sequence_id == part.sequence_id
+        )
+
+        request_payload = {
+            "sequence_id": part.sequence_id,
+            "part_id": part.part_id,
+            "role": sequence.role,
+            "event_type": sequence.event_type,
+            "source_path": part.source_path,
+            "source_text": part.source_text,
+            "marker_equivalents": marker_equivalents,
+        }
+
+        return (
+            TRANSLATION_CONTEXT
+            + "\n\n"
+            + TRANSLATION_TASK
+            + "\n\n"
+            + "Translate the following source part.\n"
+            + "Return only the complete Persian translation.\n"
+            + "Do not return JSON or explanations.\n\n"
+            + json.dumps(
+                request_payload,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
 
 
 
@@ -402,28 +448,30 @@ class TranslationRunner:
         if not isinstance(payload, dict):
             raise RuntimeError("Response payload is not a JSON object.")
 
+
         answer = payload.get("answer")
 
-        if isinstance(answer, str):
-            # Attempt to parse the string response
+        if isinstance(answer, dict):
+            marker_data = answer
+
+        elif isinstance(answer, str):
             try:
-                # The model may return a JSON object string (starting with {)
-                # or text wrapped in markdown fences. Handle both.
-                if answer.strip().startswith('{'):
-                    marker_data = json.loads(answer)
-                else:
-                    marker_data = translation_protocol.parse_marker_translation_response(
+                marker_data = (
+                    translation_protocol.parse_marker_translation_response(
                         answer
                     )
-            except (ValueError, json.JSONDecodeError) as e:
+                )
+            except ValueError as exc:
                 raise RuntimeError(
-                    f"Could not parse marker response string: {e}. "
-                    "The response format may be incorrect."
+                    f"Could not parse marker response: {exc}"
                 )
 
+        else:
+            raise RuntimeError(
+                "Marker response answer is neither a JSON object "
+                "nor a JSON string."
+            )
 
-
-        markers = marker_data.get("markers")
 
         if not isinstance(markers, list):
             raise RuntimeError(
@@ -604,15 +652,27 @@ class TranslationRunner:
 
         print(f"\nTranslating {len(parts_to_translate)} parts across sequences 1-3")
 
+
         # Collect translations by part_id
         translations = {}
 
-        # Track request IDs to match responses
-        pending_requests = {}  # request_id -> part
+        # Strictly sequential request/response processing
+        for index, part in enumerate(parts_to_translate, start=1):
 
-        for part in parts_to_translate:
-            # Build translation request for this part
-            question = self.build_translation_question(part, blocks, marker_equivalents)
+            print("\n" + "=" * 65)
+            print(
+                f"TRANSLATION PART {index}/{len(parts_to_translate)}"
+            )
+            print(f"Part ID     : {part.part_id}")
+            print(f"Sequence ID : {part.sequence_id}")
+            print("=" * 65)
+
+            # 1. Build this part's request
+            question = self.build_translation_question(
+                part,
+                blocks,
+                marker_equivalents,
+            )
 
             translation_command_data = {
                 "commands": [
@@ -626,35 +686,71 @@ class TranslationRunner:
                 ]
             }
 
+            # 2. Make sure the previous request is finished
             self.check_gateway_ready()
 
+            # 3. Send exactly one request
             atomic_write_json(
                 self.commands_file,
                 translation_command_data,
             )
 
-            print(f"\nTranslation request for {part.part_id} written to commands.json.")
+            print(
+                f"Request written for {part.part_id}."
+            )
 
-            req_id = self.wait_for_request_id()
-            pending_requests[req_id] = part
+            # 4. Read the actual request ID from Gateway
+            request_id = self.wait_for_request_id()
 
-        # Wait for all responses and match by request ID
-        for req_id, part in pending_requests.items():
-            print(f"\nWaiting for response to {part.part_id} (request {req_id})...")
-            response_path, response_data = self.wait_for_response(req_id)
+            print(
+                f"Waiting for response to {part.part_id} "
+                f"with request_id={request_id}"
+            )
 
+            # 5. Wait for the response with exactly this ID
+            response_path, response_data = (
+                self.wait_for_response(request_id)
+            )
+
+            # 6. Display the received response
+            self.display_translation_response(
+                response_path,
+                response_data,
+            )
+
+            # 7. Extract the translation
             payload = response_data.get("payload", {})
-            answer = payload.get("answer") if isinstance(payload, dict) else None
+
+            answer = (
+                payload.get("answer")
+                if isinstance(payload, dict)
+                else None
+            )
 
             if isinstance(answer, str) and answer.strip():
+
                 translations[part.part_id] = answer.strip()
-                print(f"Received translation for {part.part_id}")
-            else:
-                # Incomplete/empty response - preserve original with marker
-                translations[part.part_id] = (
-                    part.source_text + "\n\n[Translation unsuccessful]"
+
+                print(
+                    f"Translation stored for {part.part_id}."
                 )
-                print(f"WARNING: Empty/invalid response for {part.part_id}, preserving original")
+
+            else:
+
+                translations[part.part_id] = (
+                    part.source_text
+                    + "\n\n[ترجمه موفق نبود]"
+                )
+
+                print(
+                    f"WARNING: Empty response for {part.part_id}. "
+                    "Original text preserved."
+                )
+
+            print(
+                f"Completed part {part.part_id}. "
+                "Proceeding to the next part."
+            )
 
         # --- Assemble and write output ---
         try:
