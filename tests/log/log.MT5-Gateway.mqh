@@ -1826,7 +1826,8 @@ private:
             Print("[COMMANDS] Cannot serialize command body.");
             return false;
          }
-         
+
+         /*
          //Farshad
          if( command == "CONSULT-LLM") {
             Print("========== CONSULT-LLM received ==========");
@@ -1892,6 +1893,8 @@ private:
          // ----------------------------
          // Farshad: Original CONSULT-LLM handling moved here for other commands if needed
          // Original CONSULT-LLM code (inquiry parsing, etc.) has been integrated with secure ID tracking above.
+         */
+
 
          Print("[COMMANDS] Executing command: ", command);
             
