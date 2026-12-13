@@ -884,15 +884,58 @@ class TranslationRunner:
 
 
 
-        # --- Save final marker translations and stop ---
+        # --- Save human-readable marker translations and stop ---
 
         marker_output_path = self.source.with_name(
-            "MarkerTranslations.json"
+            "MarkerTranslations.md"
         )
 
-        atomic_write_json(
-            marker_output_path,
-            marker_data,
+        source_by_id = {
+            marker.marker_id: marker
+            for marker in markers
+        }
+
+        lines = [
+            "# Marker Translations",
+            "",
+            "| شماره بند و عبارت انگلیسی | معادل‌های فارسی |",
+            "|---|---|",
+        ]
+
+        for item in marker_data["markers"]:
+            marker_id = item["marker_id"]
+            source_marker = source_by_id[marker_id]
+
+            sequence_id = source_marker.sequence_id
+            position = source_marker.position
+            source_phrase = (
+                source_marker.source_phrase
+                .replace("|", "\\|")
+                .replace("\n", " ")
+                .strip()
+            )
+
+            equivalents = [
+                equivalent["text"].strip()
+                for equivalent in item["equivalents"]
+            ]
+
+            translations = "، ".join(equivalents) if equivalents else "—"
+
+            first_column = (
+                f"بند {sequence_id} — {marker_id} "
+                f"({position}) — {source_phrase or '—'}"
+            )
+
+            lines.append(
+                f"| {first_column} | {translations} |"
+            )
+
+        output_content = "\n".join(lines) + "\n"
+
+        marker_output_path.write_text(
+            output_content,
+            encoding="utf-8",
         )
 
         print("\n" + "=" * 65)
@@ -900,6 +943,7 @@ class TranslationRunner:
         print("=" * 65)
         print(f"Output file : {marker_output_path}")
         print(f"Marker count: {len(marker_data['markers'])}")
+        print("Format      : Markdown")
         print("Runner stopped. Sequence translation was not started.")
 
         return
