@@ -144,7 +144,22 @@ def _natural_words(text: str) -> List[str]:
 
     return WORD_PATTERN.findall(text)
 
+def _remove_short_delimited_segments(text: str) -> str:
+    """
+    Remove segments containing at most four natural-language words
+    when they are separated by structural delimiters.
+    """
 
+    delimiters = r'[",:{}\[\]|;]'
+    segments = re.split(delimiters, text)
+
+    retained = []
+
+    for segment in segments:
+        if len(_natural_words(segment)) > 4:
+            retained.append(segment)
+
+    return " ".join(retained)
 
 def _extract_actual_message_text(value, depth=0):
     """
@@ -200,6 +215,10 @@ def _extract_actual_message_text(value, depth=0):
                 "status",
                 "created_at",
                 "model",
+                "action",
+                "next_role",
+                "tool_call_id",
+                "limit",
             }:
                 continue
 
@@ -228,10 +247,14 @@ def extract_boundary_phrase(
     Extract boundary words from actual message text,
     including nested JSON message structures.
     """
-
+    
     raw_text = _extract_actual_message_text(text)
-
-    words = _natural_words(raw_text)
+    
+    filtered_text = _remove_short_delimited_segments(
+        raw_text
+    )
+    
+    words = _natural_words(filtered_text)
 
     if not words:
         return ""
