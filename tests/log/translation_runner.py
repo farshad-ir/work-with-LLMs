@@ -883,150 +883,27 @@ class TranslationRunner:
                     )
 
 
-        marker_equivalents = marker_data
 
-        # --- Translation phase: first 3 sequences ---
+        # --- Save final marker translations and stop ---
 
-
-       
-        # Build all translation parts
-        all_parts = translation_protocol.build_translation_parts(blocks)
-
-        # Filter for first 3 non-PREAMBLE sequences
-        target_sequences = {"1", "2", "3"}
-        parts_to_translate = [
-            part for part in all_parts
-            if part.sequence_id in target_sequences
-        ]
-
-        if not parts_to_translate:
-            raise RuntimeError("No translation parts found for sequences 1-3")
-
-        print(f"\nTranslating {len(parts_to_translate)} parts across sequences 1-3")
-
-
-        # Collect translations by part_id
-        translations = {}
-
-        # Strictly sequential request/response processing
-        for index, part in enumerate(parts_to_translate, start=1):
-
-            print("\n" + "=" * 65)
-            print(
-                f"TRANSLATION PART {index}/{len(parts_to_translate)}"
-            )
-            print(f"Part ID     : {part.part_id}")
-            print(f"Sequence ID : {part.sequence_id}")
-            print("=" * 65)
-
-            # 1. Build this part's request
-            question = self.build_translation_question(
-                part,
-                blocks,
-                marker_equivalents,
-            )
-
-            translation_command_data = {
-                "commands": [
-                    {
-                        "command": "CONSULT-LLM",
-                        "inquiry": {
-                            "question": question,
-                        },
-                        "status": "",
-                    }
-                ]
-            }
-
-            # 2. Make sure the previous request is finished
-            self.check_gateway_ready()
-
-            # 3. Send exactly one request
-            atomic_write_json(
-                self.commands_file,
-                translation_command_data,
-            )
-
-            print(
-                f"Request written for {part.part_id}."
-            )
-
-            # 4. Read the actual request ID from Gateway
-            request_id = self.wait_for_request_id()
-
-            print(
-                f"Waiting for response to {part.part_id} "
-                f"with request_id={request_id}"
-            )
-
-            # 5. Wait for the response with exactly this ID
-            response_path, response_data = (
-                self.wait_for_response(request_id)
-            )
-
-            # 6. Display the received response
-            self.display_translation_response(
-                response_path,
-                response_data,
-            )
-
-            # 7. Extract the translation
-            payload = response_data.get("payload", {})
-
-            answer = (
-                payload.get("answer")
-                if isinstance(payload, dict)
-                else None
-            )
-
-            if isinstance(answer, str) and answer.strip():
-
-                translations[part.part_id] = answer.strip()
-
-                print(
-                    f"Translation stored for {part.part_id}."
-                )
-
-            else:
-
-                translations[part.part_id] = (
-                    part.source_text
-                    + "\n\n[ترجمه موفق نبود]"
-                )
-
-                print(
-                    f"WARNING: Empty response for {part.part_id}. "
-                    "Original text preserved."
-                )
-
-            print(
-                f"Completed part {part.part_id}. "
-                "Proceeding to the next part."
-            )
-
-        # --- Assemble and write output ---
-        try:
-            translated_output = translation_protocol.assemble_translated_blocks(
-                blocks,
-                parts_to_translate,
-                translations,
-            )
-        except ValueError as exc:
-            raise RuntimeError(f"Failed to assemble translation: {exc}")
-
-        # Write to separate output file (never overwrite source)
-        output_path = self.source.with_name(
-            self.source.stem + "_persian_translation" + self.source.suffix
+        marker_output_path = self.source.with_name(
+            "MarkerTranslations.json"
         )
 
-        output_path.write_text(translated_output, encoding="utf-8")
+        atomic_write_json(
+            marker_output_path,
+            marker_data,
+        )
 
         print("\n" + "=" * 65)
-        print("TRANSLATION COMPLETE")
+        print("MARKER TRANSLATIONS SAVED")
         print("=" * 65)
-        print(f"Output file: {output_path}")
-        print(f"Sequences translated: 1, 2, 3")
-        print(f"Parts translated: {len(parts_to_translate)}")
+        print(f"Output file : {marker_output_path}")
+        print(f"Marker count: {len(marker_data['markers'])}")
+        print("Runner stopped. Sequence translation was not started.")
+
+        return
+
 
 
 
