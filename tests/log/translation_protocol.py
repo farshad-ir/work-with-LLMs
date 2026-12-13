@@ -146,6 +146,78 @@ def _natural_words(text: str) -> List[str]:
 
 
 
+def _extract_actual_message_text(value, depth=0):
+    """
+    Recursively extract actual message content from nested JSON.
+    Ignore structural fields such as role and content.
+    """
+
+    if depth > 10:
+        return ""
+
+    if isinstance(value, str):
+        try:
+            nested = json.loads(value)
+            if isinstance(nested, (dict, list)):
+                return _extract_actual_message_text(
+                    nested,
+                    depth + 1
+                )
+        except json.JSONDecodeError:
+            pass
+
+        return value
+
+    if isinstance(value, list):
+        parts = []
+
+        for item in value:
+            extracted = _extract_actual_message_text(
+                item,
+                depth + 1
+            )
+
+            if extracted:
+                parts.append(extracted)
+
+        return "\n".join(parts)
+
+    if isinstance(value, dict):
+        parts = []
+
+        if isinstance(value.get("content"), str):
+            return _extract_actual_message_text(
+                value["content"],
+                depth + 1
+            )
+
+        for key, item in value.items():
+            if key in {
+                "role",
+                "type",
+                "id",
+                "name",
+                "status",
+                "created_at",
+                "model",
+            }:
+                continue
+
+            extracted = _extract_actual_message_text(
+                item,
+                depth + 1
+            )
+
+            if extracted:
+                parts.append(extracted)
+
+        return "\n".join(parts)
+
+    return ""
+
+
+
+
 
 def extract_boundary_phrase(
     text: str,
@@ -153,54 +225,11 @@ def extract_boundary_phrase(
     word_count: int = 4
 ) -> str:
     """
-    Extract boundary words from the actual message content,
-    not from JSON field names such as role and content.
+    Extract boundary words from actual message text,
+    including nested JSON message structures.
     """
 
-    raw_text = text.strip()
-
-    # First try to extract content from a complete JSON structure.
-    try:
-        payload = json.loads(raw_text)
-
-        content_parts = []
-
-        if isinstance(payload, list):
-            for item in payload:
-                if isinstance(item, dict):
-                    value = item.get("content")
-                    if isinstance(value, str):
-                        content_parts.append(value)
-
-        elif isinstance(payload, dict):
-            value = payload.get("content")
-            if isinstance(value, str):
-                content_parts.append(value)
-
-        if content_parts:
-            raw_text = "\n".join(content_parts)
-
-    except (json.JSONDecodeError, TypeError):
-        # Fallback: extract the JSON string value of "content"
-        # even when the surrounding JSON is incomplete.
-        content_match = re.search(
-            r'"content"\s*:\s*',
-            raw_text
-        )
-
-        if content_match:
-            value_start = content_match.end()
-
-            try:
-                value, _ = json.JSONDecoder().raw_decode(
-                    raw_text[value_start:]
-                )
-
-                if isinstance(value, str):
-                    raw_text = value
-
-            except json.JSONDecodeError:
-                pass
+    raw_text = _extract_actual_message_text(text)
 
     words = _natural_words(raw_text)
 
@@ -219,7 +248,6 @@ def extract_boundary_phrase(
         )
 
     return " ".join(selected)
-
 
 
 
