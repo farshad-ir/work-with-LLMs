@@ -12,7 +12,7 @@ SEQUENCE_HEADER = re.compile(
 )
 
 WORD_PATTERN = re.compile(
-    r"[^\W\d_]+(?:['’\-][^\W\d_]+)*",
+    r"(?<!\w)[^\W\d_]+(?:['’\-][^\W\d_]+)*(?!\w)",
     re.UNICODE
 )
 
@@ -271,39 +271,64 @@ def _extract_actual_message_text(value, depth=0):
 
     return ""
 
+def _extract_boundary_pair(
+    text: str,
+    word_count: int = 4
+) -> tuple[str, str]:
+    """
+    Extract BEGIN and END together from actual natural message content.
+
+    Both markers must contain exactly word_count natural words.
+    They must not overlap.
+    """
+
+    if word_count < 1:
+        raise ValueError("word_count must be positive")
+
+    # Extract actual message content only once.
+    natural_text = _extract_actual_message_text(text)
+
+    words = _natural_words(natural_text)
+
+    # Two independent, non-overlapping markers are required.
+    if len(words) < word_count * 2:
+        return "", ""
+
+    begin_words = words[:word_count]
+    end_words = words[-word_count:]
+
+    # Explicit non-overlap check.
+    if len(words) < len(begin_words) + len(end_words):
+        return "", ""
+
+    begin_phrase = " ".join(begin_words)
+    end_phrase = " ".join(end_words)
+
+    return begin_phrase, end_phrase
+
+
 def extract_boundary_phrase(
     text: str,
     position: str,
     word_count: int = 4
 ) -> str:
     """
-    Extract boundary words from actual message text,
-    including nested JSON message structures.
+    Backward-compatible single-marker interface.
     """
-    
-    raw_text = _extract_actual_message_text(text)
-    
-    filtered_text = _remove_short_delimited_segments(
-        raw_text
-    )
-    
-    words = _natural_words(filtered_text)
 
-    if not words:
-        return ""
+    begin_phrase, end_phrase = _extract_boundary_pair(
+        text,
+        word_count
+    )
 
     if position == "BEGIN":
-        selected = words[:word_count]
+        return begin_phrase
 
-    elif position == "END":
-        selected = words[-word_count:]
+    if position == "END":
+        return end_phrase
 
-    else:
-        raise ValueError(
-            "position must be BEGIN or END"
-        )
+    raise ValueError("position must be BEGIN or END")
 
-    return " ".join(selected)
 
 
 
@@ -320,15 +345,8 @@ def build_marker_catalog(
         if block.sequence_id == "PREAMBLE":
             continue
             
-        begin_phrase = extract_boundary_phrase(
+        begin_phrase, end_phrase = _extract_boundary_pair(
             block.body,
-            "BEGIN",
-            word_count
-        )
-
-        end_phrase = extract_boundary_phrase(
-            block.body,
-            "END",
             word_count
         )
 
