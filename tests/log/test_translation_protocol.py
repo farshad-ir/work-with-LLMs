@@ -81,7 +81,7 @@ def test_split_sequences_preserves_preamble_and_all_content():
 def test_build_marker_translation_request():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
-        "System content here.\n"
+        "System content here and this sentence provides enough natural words.\n"
         "[2] | BUYER | MESSAGE\n"
         "Buyer content here.\n"
     )
@@ -163,7 +163,7 @@ def _make_valid_marker_response(markers):
 def test_validate_marker_translation_response_accepts_valid_response():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
-        "System content here.\n"
+        "System content here and this sentence provides enough natural words.\n"
         "[2] | BUYER | MESSAGE\n"
         "Buyer content here.\n"
     )
