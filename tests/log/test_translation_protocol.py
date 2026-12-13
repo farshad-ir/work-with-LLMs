@@ -810,5 +810,5 @@ def test_marker_catalog_extracts_actual_prompt_content():
         "You are acting as CRITIC"
     )
     assert markers[1].source_phrase == (
-        "MT5 Adversarial Deliberation System MADS"
+        "MT Adversarial Deliberation System MADS"
     )
