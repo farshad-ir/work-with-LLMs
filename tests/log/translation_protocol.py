@@ -146,20 +146,20 @@ def _natural_words(text: str) -> List[str]:
 
 
 
+
 def extract_boundary_phrase(
     text: str,
     position: str,
     word_count: int = 4
 ) -> str:
     """
-    Extract a short natural phrase from message content.
-    If the body contains JSON chat messages, extract their
-    content fields before selecting the boundary phrase.
+    Extract boundary words from the actual message content,
+    not from JSON field names such as role and content.
     """
 
     raw_text = text.strip()
 
-    # Unwrap JSON message structures.
+    # First try to extract content from a complete JSON structure.
     try:
         payload = json.loads(raw_text)
 
@@ -167,23 +167,40 @@ def extract_boundary_phrase(
 
         if isinstance(payload, list):
             for item in payload:
-                if (
-                    isinstance(item, dict)
-                    and isinstance(item.get("content"), str)
-                ):
-                    content_parts.append(item["content"])
+                if isinstance(item, dict):
+                    value = item.get("content")
+                    if isinstance(value, str):
+                        content_parts.append(value)
 
-        elif (
-            isinstance(payload, dict)
-            and isinstance(payload.get("content"), str)
-        ):
-            content_parts.append(payload["content"])
+        elif isinstance(payload, dict):
+            value = payload.get("content")
+            if isinstance(value, str):
+                content_parts.append(value)
 
         if content_parts:
             raw_text = "\n".join(content_parts)
 
     except (json.JSONDecodeError, TypeError):
-        pass
+        # Fallback: extract the JSON string value of "content"
+        # even when the surrounding JSON is incomplete.
+        content_match = re.search(
+            r'"content"\s*:\s*',
+            raw_text
+        )
+
+        if content_match:
+            value_start = content_match.end()
+
+            try:
+                value, _ = json.JSONDecoder().raw_decode(
+                    raw_text[value_start:]
+                )
+
+                if isinstance(value, str):
+                    raw_text = value
+
+            except json.JSONDecodeError:
+                pass
 
     words = _natural_words(raw_text)
 
@@ -202,6 +219,7 @@ def extract_boundary_phrase(
         )
 
     return " ".join(selected)
+
 
 
 
