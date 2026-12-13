@@ -416,7 +416,18 @@ class TranslationRunner:
         for attempt in range(11):
             state = self.get_state()
             request_id = self.get_current_request()
-            pending = self.has_pending_command()
+            try:
+                pending = self.has_pending_command()
+            except (UnicodeError, json.JSONDecodeError, OSError) as exc:
+                print(
+                    "commands.json is temporarily unreadable "
+                    f"({attempt}/10): {exc}"
+                )
+
+                if attempt < 10:
+                    time.sleep(1)
+
+                continue
 
             if request_id == "UNREADABLE":
                 raise RuntimeError(
