@@ -380,33 +380,7 @@ class TranslationRunner:
     # Send and identify the actual request
     # --------------------------------------------------------
 
-    def check_gateway_ready(self):
-        state = self.get_state()
-
-        if state != "IDLE":
-            raise RuntimeError(
-                f"Gateway is not IDLE. Current state: {state}"
-            )
-
-        request_id = self.get_current_request()
-
-        if request_id == "UNREADABLE":
-            raise RuntimeError(
-                "current_request.json cannot be read."
-            )
-
-        if request_id:
-            raise RuntimeError(
-                f"A current request already exists: {request_id}"
-            )
-
-        if self.has_pending_command():
-            raise RuntimeError(
-                "commands.json already contains an unprocessed command."
-            )
-
-   
-
+    
     def check_gateway_ready(self):
         print(
             "\nWaiting for Gateway to become ready "
@@ -414,14 +388,16 @@ class TranslationRunner:
         )
 
         for attempt in range(11):
-            state = self.get_state()
-            request_id = self.get_current_request()
             try:
+                state = self.get_state()
+                request_id = self.get_current_request()
                 pending = self.has_pending_command()
-            except (UnicodeError, json.JSONDecodeError, OSError) as exc:
+
+            except Exception as exc:
                 print(
-                    "commands.json is temporarily unreadable "
-                    f"({attempt}/10): {exc}"
+                    f"Gateway readiness check failed "
+                    f"({attempt}/10): "
+                    f"{type(exc).__name__}: {exc}"
                 )
 
                 if attempt < 10:
@@ -430,9 +406,14 @@ class TranslationRunner:
                 continue
 
             if request_id == "UNREADABLE":
-                raise RuntimeError(
-                    "current_request.json cannot be read."
+                print(
+                    "current_request.json is temporarily unreadable."
                 )
+
+                if attempt < 10:
+                    time.sleep(1)
+
+                continue
 
             if (
                 state == "IDLE"
@@ -459,6 +440,7 @@ class TranslationRunner:
         raise TimeoutError(
             "Gateway did not become ready within 10 seconds."
         )
+
 
 
     def wait_for_gateway_idle(self):
