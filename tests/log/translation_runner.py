@@ -406,32 +406,49 @@ class TranslationRunner:
             )
 
    
-    def wait_for_gateway_idle(self):
-        deadline = time.monotonic() + self.request_timeout
 
-        while time.monotonic() < deadline:
-            try:
-                state = self.get_state()
-                request_id = self.get_current_request()
-                pending = self.has_pending_command()
+    def check_gateway_ready(self):
+        print(
+            "\nWaiting for Gateway to become ready "
+            "(maximum 10 seconds)..."
+        )
 
-                if (
-                    state == "IDLE"
-                    and not request_id
-                    and not pending
-                ):
-                    print("Gateway is IDLE and ready.")
-                    return True
+        for attempt in range(11):
+            state = self.get_state()
+            request_id = self.get_current_request()
+            pending = self.has_pending_command()
 
-            except Exception:
-                pass
+            if request_id == "UNREADABLE":
+                raise RuntimeError(
+                    "current_request.json cannot be read."
+                )
 
-            time.sleep(self.poll_interval)
+            if (
+                state == "IDLE"
+                and not request_id
+                and not pending
+            ):
+                print(
+                    f"Gateway is ready. "
+                    f"(check {attempt + 1})"
+                )
+                return True
+
+            print(
+                f"Gateway not ready "
+                f"({attempt}/10): "
+                f"state={state}, "
+                f"request_id={request_id}, "
+                f"pending={pending}"
+            )
+
+            if attempt < 10:
+                time.sleep(1)
 
         raise TimeoutError(
-            "Gateway did not return to a clean IDLE state "
-            "after the marker follow-up request."
+            "Gateway did not become ready within 10 seconds."
         )
+
 
     def wait_for_request_id(self):
         deadline = time.monotonic() + self.request_timeout
