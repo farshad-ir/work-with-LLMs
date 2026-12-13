@@ -243,7 +243,7 @@ def test_validate_marker_translation_response_rejects_unexpected_id():
 def test_validate_marker_translation_response_accepts_single_equivalent():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
-        "System content here.\n"
+        "System content here and this sentence provides enough natural words.\n"
     )
 
     markers = build_marker_catalog(
@@ -269,7 +269,7 @@ def test_validate_marker_translation_response_accepts_single_equivalent():
 def test_validate_marker_translation_response_rejects_zero_equivalents():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
-        "System content here.\n"
+        "System content here and this sentence provides enough natural words.\n"
     )
 
     markers = build_marker_catalog(
@@ -291,7 +291,7 @@ def test_validate_marker_translation_response_rejects_zero_equivalents():
 def test_validate_marker_translation_response_rejects_blank_text():
     source = (
         "[1] | SYSTEM | CONTEXT\n"
-        "System content here.\n"
+        "System content here and this sentence provides enough natural words.\n"
     )
 
     markers = build_marker_catalog(
