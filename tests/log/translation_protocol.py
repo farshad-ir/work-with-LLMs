@@ -145,18 +145,47 @@ def _natural_words(text: str) -> List[str]:
     return WORD_PATTERN.findall(text)
 
 
+
 def extract_boundary_phrase(
     text: str,
     position: str,
     word_count: int = 4
 ) -> str:
     """
-    Extract a short natural phrase from the beginning or end.
-
-    This is a candidate marker, not a translation.
+    Extract a short natural phrase from message content.
+    If the body contains JSON chat messages, extract their
+    content fields before selecting the boundary phrase.
     """
 
-    words = _natural_words(text)
+    raw_text = text.strip()
+
+    # Unwrap JSON message structures.
+    try:
+        payload = json.loads(raw_text)
+
+        content_parts = []
+
+        if isinstance(payload, list):
+            for item in payload:
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("content"), str)
+                ):
+                    content_parts.append(item["content"])
+
+        elif (
+            isinstance(payload, dict)
+            and isinstance(payload.get("content"), str)
+        ):
+            content_parts.append(payload["content"])
+
+        if content_parts:
+            raw_text = "\n".join(content_parts)
+
+    except (json.JSONDecodeError, TypeError):
+        pass
+
+    words = _natural_words(raw_text)
 
     if not words:
         return ""
@@ -173,6 +202,7 @@ def extract_boundary_phrase(
         )
 
     return " ".join(selected)
+
 
 
 def build_marker_catalog(
