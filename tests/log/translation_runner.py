@@ -606,24 +606,32 @@ class TranslationRunner:
 
         self.check_gateway_ready()
 
-        # --- Marker phase ---
+       
+        # --- Marker phase: one request, one response ---
 
-        # --- Marker phase with retry ---
-        # max_retries = 3
-        # for attempt in range(1, max_retries + 1):
-        # --- Marker phase: infinite retry every 5 seconds ---
-        while True:
-            try:
-                command_data, blocks, markers = self.build_marker_command()
-                atomic_write_json(self.commands_file, command_data)
-                print("\nMarker request written to commands.json.")
-                request_id = self.wait_for_request_id()
-                response_path, response_data = self.wait_for_response(request_id)
-                marker_data = self.display_response(response_path, response_data)
-                break  # success - exit the retry loop
-            except Exception as exc:
-                print(f"Marker phase failed: {exc}. Waiting 50 seconds then retrying...")
-                time.sleep(50.0)
+        self.check_gateway_ready()
+
+        command_data, blocks, markers = (
+            self.build_marker_command()
+        )
+
+        atomic_write_json(
+            self.commands_file,
+            command_data,
+        )
+
+        print("\nMarker request written to commands.json.")
+
+        request_id = self.wait_for_request_id()
+
+        response_path, response_data = (
+            self.wait_for_response(request_id)
+        )
+
+        marker_data = self.display_response(
+            response_path,
+            response_data,
+        )
 
 
 
