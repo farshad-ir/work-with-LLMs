@@ -107,7 +107,7 @@ def test_build_marker_translation_request():
         "marker_id": "S1-BEGIN",
         "sequence_id": "1",
         "position": "BEGIN",
-        "source_phrase": "System content here",
+        "source_phrase": "System content here and",
     }
 
     # Language direction must be explicit.
@@ -810,7 +810,7 @@ def test_marker_catalog_extracts_actual_prompt_content():
         "You are acting as CRITIC"
     )
     assert markers[1].source_phrase == (
-        "in Adversarial Deliberation System MADS"
+        "the Adversarial Deliberation System MADS"
     )
 
 
@@ -890,7 +890,7 @@ def test_marker_pair_excludes_h1_identifier_and_tool_tail():
         4
     )
 
-    assert begin_phrase == "You are acting as BUYER"
+    assert begin_phrase == "You are acting as"
 
     assert end_phrase == (
         "sequential candle observation past"
