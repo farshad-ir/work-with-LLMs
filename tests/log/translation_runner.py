@@ -89,6 +89,7 @@ def read_text_auto(path: Path) -> str:
 
 
 
+
 def atomic_write_json(path: Path, data: dict):
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -100,12 +101,13 @@ def atomic_write_json(path: Path, data: dict):
         separators=(",", ":"),
     )
 
-    with open(temp_path, "w", encoding="utf-16", newline="") as file:
+    with open(temp_path, "w", encoding="utf-8", newline="") as file:
         file.write(content)
         file.flush()
         os.fsync(file.fileno())
 
     os.replace(temp_path, path)
+
 
 
 def read_json(path: Path):
