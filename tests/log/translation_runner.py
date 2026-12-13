@@ -306,6 +306,61 @@ class TranslationRunner:
 
         return command_data, blocks, markers
 
+
+
+
+
+    def build_marker_followup_command(self, single_markers):
+        marker_request = (
+            translation_protocol.build_marker_translation_request(
+                single_markers
+            )
+        )
+
+        marker_request["instructions"] = [
+            "Process only the markers provided in this request.",
+            "Preserve every marker_id exactly.",
+            "Each marker already has one Persian equivalent.",
+            "Suggest additional natural Persian equivalents "
+            "that are genuinely different from the existing one.",
+            "Do not repeat the existing equivalent.",
+            "If no additional equivalent is available, return "
+            "the existing equivalent unchanged.",
+            "For every equivalent, provide a short usage_note.",
+            "Preserve marker order.",
+            "Return valid JSON only, without Markdown fences.",
+        ]
+
+        question = (
+            "This is a follow-up request for markers that received "
+            "only one Persian equivalent.\n\n"
+            "Try to provide additional natural equivalents.\n"
+            "Do not omit or change the existing equivalent.\n\n"
+            + json.dumps(
+                marker_request,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+
+        return {
+            "commands": [
+                {
+                    "command": "CONSULT-LLM",
+                    "inquiry": {
+                        "question": question,
+                    },
+                    "status": "",
+                }
+            ]
+        }
+
+
+
+
+
+
+   
     # --------------------------------------------------------
     # Send and identify the actual request
     # --------------------------------------------------------
@@ -649,10 +704,108 @@ class TranslationRunner:
         except ValueError as exc:
             raise RuntimeError(f"Marker response validation failed: {exc}")
 
-        # marker_data is already parsed dict from display_response; use directly
+
+        # --- Follow-up for single-equivalent markers ---
+
+        single_markers = []
+
+        for marker in marker_data["markers"]:
+            equivalents = marker.get("equivalents", [])
+
+            if (
+                isinstance(equivalents, list)
+                and len(equivalents) == 1
+            ):
+                single_markers.append(marker)
+
+        if single_markers:
+            print(
+                f"\nRequesting additional equivalents for "
+                f"{len(single_markers)} markers."
+            )
+
+            followup_markers = [
+                marker
+                for marker in markers
+                if any(
+                    marker.marker_id == item.get("marker_id")
+                    for item in single_markers
+                )
+            ]
+
+            try:
+                followup_command = (
+                    self.build_marker_followup_command(
+                        followup_markers
+                    )
+                )
+
+                self.check_gateway_ready()
+
+                atomic_write_json(
+                    self.commands_file,
+                    followup_command,
+                )
+
+                print("Marker follow-up request written.")
+
+                followup_request_id = (
+                    self.wait_for_request_id()
+                )
+
+                followup_path, followup_response = (
+                    self.wait_for_response(
+                        followup_request_id
+                    )
+                )
+
+                followup_data = self.display_response(
+                    followup_path,
+                    followup_response,
+                )
+
+                translation_protocol.validate_marker_translation_response(
+                    followup_markers,
+                    followup_data,
+                )
+
+                original_by_id = {
+                    item["marker_id"]: item
+                    for item in marker_data["markers"]
+                }
+
+                for item in followup_data["markers"]:
+                    marker_id = item["marker_id"]
+                    new_equivalents = item["equivalents"]
+
+                    old_equivalents = (
+                        original_by_id[marker_id]["equivalents"]
+                    )
+
+                    if len(new_equivalents) > 1:
+                        original_by_id[marker_id]["equivalents"] = (
+                            new_equivalents
+                        )
+
+                print(
+                    "Marker follow-up completed. "
+                    "Original equivalents retained where "
+                    "no additional equivalent was provided."
+                )
+
+            except Exception as exc:
+                print(
+                    "WARNING: Marker follow-up failed. "
+                    "Original marker equivalents will be used. "
+                    f"Reason: {exc}"
+                )
+
         marker_equivalents = marker_data
 
         # --- Translation phase: first 3 sequences ---
+
+
+       
         # Build all translation parts
         all_parts = translation_protocol.build_translation_parts(blocks)
 
