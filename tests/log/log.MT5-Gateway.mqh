@@ -1849,32 +1849,41 @@ private:
                Print("question: POINTER_INVALID");
             //This works and prints the question
             */
-            
-
-
-            
-            // --- SECURE Request ID FIRST ---
-            string requestId = m_requestId;
-            if(requestId == "") {
-                requestId = GatewayNextRequestId();
-            }
-            
-            string step_name = "CONSULT_LLM_" + requestId;
-            my_eController.BeginStep(step_name);
-            my_eController.AssociateRequestId(step_name, requestId);
-            
-            Print("[CONSULT-LLM] Request ID secured: " + requestId);
-
-            
-            // --- EXECUTE REQUEST ---
+          
+                     
+            // --- 1. EXECUTE REQUEST ---
+            // GatewayExecuteRequest generates m_requestId during its execution.
             bool gatewaySuccess = GatewayExecuteRequest(body);
             
-            my_eController.CompleteStep(step_name);
+            // --- 2. CAPTURE THE REQUEST ID ---
+            // The ID is now available in m_requestId.
+            string requestId = m_requestId;
+            if(requestId != ""){
+               // --- 3. SECURE THE ID USING my_eController ---
+               // We associate the ID with a step name. This SAVES it to the database.
+               // This runs regardless of success/failure below, ensuring the ID is never lost.
+               string step_name = "CONSULT_LLM_" + requestId;
+            
+               // BEGIN the step tracking
+               my_eController.BeginStep(step_name);
+            
+               // ASSOCIATE/SAVE the ID to the database immediately.
+               // This is the critical line that prevents ID loss on retry.
+               my_eController.AssociateRequestId(step_name, requestId);
+            
+               Print("[CONSULT-LLM] Request ID secured: " + requestId);
+
+            }
+            
+            if(!gatewaySuccess) {
+               Print("[CONSULT-LLM] Gateway execution failed.");
+            }
+
+            // Return success/ failure status
+            if(!gatewaySuccess) return false;  
 
 
-             if(!gatewaySuccess) return false;
-             
-             return true;
+
          }
 
          // ----------------------------
