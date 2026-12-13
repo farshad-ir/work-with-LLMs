@@ -355,6 +355,7 @@ class TranslationRunner:
             "Timed out waiting for Gateway to create current_request.json."
         )
 
+
     def find_matching_response(self, request_id):
         if not self.received_dir.is_dir():
             return None
@@ -363,18 +364,24 @@ class TranslationRunner:
             try:
                 data = read_json(path)
             except Exception:
-                # Ignore files that are not completely written yet.
                 continue
 
             if data.get("request_id") != request_id:
                 continue
 
-            if data.get("status") != "COMPLETED":
-                continue
+            status = data.get("status")
 
-            return path, data
+            if status == "COMPLETED":
+                return path, data
+
+            if status in ("FAILED", "CANCELLED"):
+                raise RuntimeError(
+                    f"Gateway request {request_id} ended with "
+                    f"status={status}. Response file: {path.name}"
+                )
 
         return None
+
 
 
     def wait_for_response(self, request_id):
@@ -472,7 +479,8 @@ class TranslationRunner:
                 "nor a JSON string."
             )
 
-
+        markers = marker_data.get("markers")
+       
         if not isinstance(markers, list):
             raise RuntimeError(
                 "The model response does not contain a markers list."
