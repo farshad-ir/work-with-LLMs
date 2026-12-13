@@ -790,3 +790,23 @@ def test_assemble_translation_parts_rejects_missing_part():
 
     except ValueError as exc:
         assert "Translation ID mismatch" in str(exc)
+
+
+def test_marker_catalog_extracts_actual_prompt_content():
+    source = (
+        '[24] | SYSTEM | PROMPT\n'
+        '[{"role":"system","content":'
+        '"You are acting as CRITIC in the MT5 Adversarial '
+        'Deliberation System (MADS)"}]\n'
+    )
+
+    blocks = split_sequences(source)
+    markers = build_marker_catalog(blocks)
+
+    assert markers[0].source_phrase == (
+        "You are acting as CRITIC"
+    )
+
+    assert markers[1].source_phrase == (
+        "System MADS"
+    )
