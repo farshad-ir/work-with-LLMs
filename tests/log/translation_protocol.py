@@ -146,44 +146,41 @@ def _natural_words(text: str) -> List[str]:
 
 def _remove_short_delimited_segments(text: str) -> str:
     """
-    Remove only short segments enclosed by structural delimiters.
-    Preserve undelimited natural-language text.
+    Extract natural message content without deleting short text.
+
+    Structural filtering is handled by the JSON-aware extractor.
+    Short natural-language segments must be preserved.
     """
 
-    delimiters = r'[",:{}\[\]|;]'
+    extracted = _extract_actual_message_text(text)
 
-    if not re.search(delimiters, text):
-        return text
-        
-    matches = list(
-        re.finditer(delimiters, text)
+    if extracted != text:
+        return extracted
+
+    # Support incomplete JSON-like message fragments.
+    match = re.search(
+        r'"content"\s*:\s*"((?:\\.|[^"\\])*)"',
+        text,
+        flags=re.DOTALL,
     )
 
-    if not matches:
-        return text
+    if match:
+        try:
+            return json.loads(
+                '"' + match.group(1) + '"'
+            )
+        except json.JSONDecodeError:
+            pass
 
-    retained = []
-    last_position = 0
-
-    for match in matches:
-        segment = text[last_position:match.start()]
-
-        if len(_natural_words(segment)) > 4:
-            retained.append(segment)
-
-        last_position = match.end()
-
-    final_segment = text[last_position:]
-
-    if len(_natural_words(final_segment)) > 4:
-        retained.append(final_segment)
-
-    return " ".join(retained)
-
+    # Never discard plain text merely because it is short
+    # or contains structural-looking punctuation.
+    return text
 def _extract_actual_message_text(value, depth=0):
     """
-    Recursively extract actual message content from nested JSON.
-    Ignore structural fields such as role and content.
+    Extract natural message content from nested JSON.
+
+    Ignore tool messages, tool calls and technical metadata.
+    Preserve short natural-language content.
     """
 
     if depth > 10:
@@ -192,11 +189,13 @@ def _extract_actual_message_text(value, depth=0):
     if isinstance(value, str):
         try:
             nested = json.loads(value)
+
             if isinstance(nested, (dict, list)):
                 return _extract_actual_message_text(
                     nested,
                     depth + 1
                 )
+
         except json.JSONDecodeError:
             pass
 
@@ -217,28 +216,47 @@ def _extract_actual_message_text(value, depth=0):
         return "\n".join(parts)
 
     if isinstance(value, dict):
-        parts = []
 
-        if isinstance(value.get("content"), str):
+        role = str(value.get("role", "")).lower()
+
+        # Tool responses are never boundary-marker sources.
+        if role == "tool":
+            return ""
+
+        # A message object must contribute only its content.
+        if "content" in value:
+            content = value.get("content")
+
+            if content is None:
+                return ""
+
             return _extract_actual_message_text(
-                value["content"],
+                content,
                 depth + 1
             )
 
+        parts = []
+
+        ignored_keys = {
+            "role",
+            "type",
+            "id",
+            "name",
+            "status",
+            "created_at",
+            "model",
+            "action",
+            "next_role",
+            "tool_call_id",
+            "tool_calls",
+            "function",
+            "arguments",
+            "limit",
+        }
+
         for key, item in value.items():
-            if key in {
-                "role",
-                "type",
-                "id",
-                "name",
-                "status",
-                "created_at",
-                "model",
-                "action",
-                "next_role",
-                "tool_call_id",
-                "limit",
-            }:
+
+            if str(key).lower() in ignored_keys:
                 continue
 
             extracted = _extract_actual_message_text(
@@ -252,10 +270,6 @@ def _extract_actual_message_text(value, depth=0):
         return "\n".join(parts)
 
     return ""
-
-
-
-
 
 def extract_boundary_phrase(
     text: str,
