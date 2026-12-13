@@ -1,5 +1,5 @@
 mycode-gateway $ pytest -q tests/log/test_translation_protocol.py
-..F....FFF....................F                                          [100%]
+..F....FFF..................F..F..                                       [100%]
 =================================== FAILURES ===================================
 ____________________ test_build_marker_translation_request _____________________
 
@@ -180,7 +180,7 @@ response = {'markers': [{'ambiguity_note': None, 'equivalents': [{'text': 'مع�
                     )
 E                   ValueError: S1-BEGIN: empty source_phrase must have an empty equivalents list.
 
-tests/log/translation_protocol.py:1082: ValueError
+tests/log/translation_protocol.py:1133: ValueError
 ______ test_validate_marker_translation_response_rejects_zero_equivalents ______
 
     def test_validate_marker_translation_response_rejects_zero_equivalents():
@@ -224,28 +224,98 @@ _________ test_validate_marker_translation_response_rejects_blank_text _________
 E       IndexError: list index out of range
 
 tests/log/test_translation_protocol.py:302: IndexError
-____________ test_remove_short_segments_preserves_undelimited_text _____________
+______________ test_marker_catalog_extracts_actual_prompt_content ______________
 
-    def test_remove_short_segments_preserves_undelimited_text():
-        from translation_protocol import (
-            _remove_short_delimited_segments
+    def test_marker_catalog_extracts_actual_prompt_content():
+        source = (
+            '[24] | SYSTEM | PROMPT\n'
+            '[{"role":"system","content":'
+            '"You are acting as CRITIC in the MT5 Adversarial '
+            'Deliberation System (MADS)"}]\n'
         )
     
-        source = "System content here."
+        blocks = split_sequences(source)
+        markers = build_marker_catalog(
+            blocks,
+            word_count=5,
+        )
     
-        result = _remove_short_delimited_segments(source)
-    
->       assert result == source
-E       AssertionError: assert '' == 'System content here.'
+        assert markers[0].source_phrase == (
+            "You are acting as CRITIC"
+        )
+>       assert markers[1].source_phrase == (
+            "in Adversarial Deliberation System MADS"
+        )
+E       AssertionError: assert 'the Adversar...n System MADS' == 'in Adversari...n System MADS'
 E         
-E         - System content here.
+E         - in Adversarial Deliberation System MADS
+E         ? ^^
+E         + the Adversarial Deliberation System MADS
+E         ? ^^^
 
-tests/log/test_translation_protocol.py:846: AssertionError
+tests/log/test_translation_protocol.py:812: AssertionError
+____________ test_marker_pair_excludes_h1_identifier_and_tool_tail _____________
+
+    def test_marker_pair_excludes_h1_identifier_and_tool_tail():
+    
+        from translation_protocol import _extract_boundary_pair
+    
+        messages = [
+            {
+                "role": "system",
+                "content": "You are acting as BUYER."
+            },
+            {
+                "role": "assistant",
+                "content": (
+                    "Next Step: Request a larger batch "
+                    "(e.g., 15) to ensure sequential "
+                    "candle observation past H1 75."
+                ),
+                "tool_calls": [
+                    {
+                        "id": "call-example",
+                        "type": "function",
+                        "function": {
+                            "name": "LLM-SELQ",
+                            "arguments": '{"limit": 15}'
+                        }
+                    }
+                ]
+            },
+            {
+                "role": "tool",
+                "content": '{"h1_candles": 15}'
+            }
+        ]
+    
+        source = (
+            "[19] | SYSTEM | PROMPT\n"
+            + json.dumps(messages)
+            + "\n"
+        )
+    
+        blocks = split_sequences(source)
+    
+        begin_phrase, end_phrase = _extract_boundary_pair(
+            blocks[0].body,
+            4
+        )
+    
+>       assert begin_phrase == "You are acting as BUYER"
+E       AssertionError: assert 'You are acting as' == 'You are acting as BUYER'
+E         
+E         - You are acting as BUYER
+E         ?                  ------
+E         + You are acting as
+
+tests/log/test_translation_protocol.py:893: AssertionError
 =========================== short test summary info ============================
 FAILED tests/log/test_translation_protocol.py::test_build_marker_translation_request - AssertionError: assert {'marker_id':...e_phrase': ''} == {'marker_id':...co...
 FAILED tests/log/test_translation_protocol.py::test_validate_marker_translation_response_accepts_single_equivalent - ValueError: S1-BEGIN: empty source_phrase must have an empty equivalents list.
 FAILED tests/log/test_translation_protocol.py::test_validate_marker_translation_response_rejects_zero_equivalents - AssertionError: Expected ValueError
 FAILED tests/log/test_translation_protocol.py::test_validate_marker_translation_response_rejects_blank_text - IndexError: list index out of range
-FAILED tests/log/test_translation_protocol.py::test_remove_short_segments_preserves_undelimited_text - AssertionError: assert '' == 'System content here.'
-5 failed, 26 passed in 0.25s
+FAILED tests/log/test_translation_protocol.py::test_marker_catalog_extracts_actual_prompt_content - AssertionError: assert 'the Adversar...n System MADS' == 'in Adversari...n ...
+FAILED tests/log/test_translation_protocol.py::test_marker_pair_excludes_h1_identifier_and_tool_tail - AssertionError: assert 'You are acting as' == 'You are acting as BUYER'
+6 failed, 28 passed in 0.28s
 mycode-gateway $ 
