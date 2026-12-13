@@ -450,6 +450,9 @@ class TranslationRunner:
         )
 
 
+    def wait_for_gateway_idle(self):
+        return self.check_gateway_ready()
+
     def wait_for_request_id(self):
         deadline = time.monotonic() + self.request_timeout
 
