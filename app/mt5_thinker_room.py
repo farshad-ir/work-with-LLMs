@@ -157,14 +157,20 @@ def consult_mt5(
                 "Accept": "application/json",
             }
 
-            request_body = {
-                "model": model_id,
-                "messages": [
+
+            messages = inquiry.get("messages")
+
+            if not isinstance(messages, list) or not messages:
+                messages = [
                     {
                         "role": "user",
                         "content": prompt,
                     }
-                ],
+                ]
+            
+            request_body = {
+                "model": model_id,
+                "messages": messages,
                 "stream": False,
             }
 
