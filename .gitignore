@@ -20,3 +20,4 @@ logs/
 # Local backup files
 *.bak
 *.bak-*
+app/translation.db
