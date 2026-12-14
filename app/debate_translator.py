@@ -127,6 +127,41 @@ def init_db() -> None:
         )
 
 
+        # Database migration for translation results.
+        document_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(documents)"
+            ).fetchall()
+        }
+
+        if "translated_content" not in document_columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN translated_content TEXT"
+            )
+
+        if "translated_at" not in document_columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN translated_at TEXT"
+            )
+
+        if "translated_path" not in document_columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN translated_path TEXT"
+            )
+
+        segment_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(segments)"
+            ).fetchall()
+        }
+
+        if "model_key" not in segment_columns:
+            conn.execute(
+                "ALTER TABLE segments ADD COLUMN model_key TEXT"
+            )
+
 # ============================================================
 # SUBMIT NEW DEBATE
 # ============================================================
@@ -401,7 +436,7 @@ def fail_job(
                 finished_at = ?
 
             WHERE id = ?
-              AND status = 'PROCESSING'
+              AND status IN ('PROCESSING', 'TRANSLATING')
             """,
             (
                 str(error),
@@ -720,7 +755,7 @@ def extract_translation_segments(markdown: str) -> list[dict]:
         if not current_lines:
             return
 
-        source_text = "".join(current_lines)
+        source_text = "".join(current_lines).rstrip("\r\n")
 
         if not current_protected:
             word_count = count_words(source_text)
@@ -751,7 +786,7 @@ def extract_translation_segments(markdown: str) -> list[dict]:
         if current_start is None:
             current_start = offset
 
-        current_lines.append(content)
+        current_lines.append(line)
 
         current_end = offset + len(content)
 
@@ -814,6 +849,443 @@ def process_next_job():
 
     except Exception as exc:
         fail_job(job_id, str(exc))
+        raise
+
+
+
+# ============================================================
+# TRANSLATION PROMPTS
+# ============================================================
+
+TRANSLATION_CONTEXT = """TRANSLATION_CONTEXT
+
+This document is a technical debate about the EUR/USD
+foreign-exchange market.
+
+The debate examines EUR/USD price behavior using H1
+(one-hour) and H6 (six-hour) chart data.
+
+There are three debate roles:
+
+BUYER:
+The participant searching for buying opportunities.
+The BUYER evaluates possible support, upward movement,
+bullish evidence, and conditions that could justify a buy.
+
+SELLER:
+The participant searching for selling opportunities.
+The SELLER evaluates possible resistance, downward movement,
+bearish evidence, and conditions that could justify a sell.
+
+CRITIC:
+The independent moderator and evaluator.
+The CRITIC examines both participants' arguments,
+identifies contradictions and missing evidence,
+decides who should speak next, and determines when
+the debate has reached a sufficient conclusion.
+
+The document contains market analysis, debate instructions,
+tool calls, tool results, and control messages.
+
+Translate the document as a coherent technical debate.
+Interpret every sentence according to its role and its
+context in EUR/USD market analysis."""
+
+
+TRANSLATION_TASK = """TRANSLATION TASK
+
+Translate the complete source sequence from English to Persian.
+
+IMPORTANT:
+1. Translate the entire sequence. Do not summarize, shorten,
+   omit, or rewrite its meaning.
+2. Use the shared TRANSLATION_CONTEXT.
+3. Preserve the original role, event type, sequence identity,
+   and all technical data.
+4. Preserve all numbers, prices, timestamps, candle IDs,
+   symbols, identifiers, file paths, tool names, and commands.
+5. Preserve JSON keys and the JSON structure.
+6. In JSON values, translate natural-language text, but
+   preserve protocol values, identifiers, commands, and
+   machine-readable data.
+7. Preserve Markdown headings, lists, emphasis, and code blocks.
+8. Do not add explanations or comments that are absent
+   from the source.
+9. Do not change the BUYER's or SELLER's position.
+10. Return the complete translated sequence, not a fragment.
+
+The translation must be complete, accurate, and natural
+in Persian."""
+
+
+# ============================================================
+# BUILD TRANSLATION PROMPT
+# ============================================================
+
+def build_translation_prompt(source_text: str) -> str:
+
+    return (
+        TRANSLATION_CONTEXT
+        + "\n\n"
+        + TRANSLATION_TASK
+        + "\n\n"
+        + "Translate ONLY the following extracted paragraph.\n"
+        + "Do not translate any other part of the document.\n"
+        + "Return only the Persian translation.\n\n"
+        + source_text
+    )
+
+
+# ============================================================
+# TRANSLATE ONE COMPLETE JOB
+# ============================================================
+
+def translate_job(job_id: str) -> dict:
+    """
+    Translate segments sequentially.
+
+    Exactly one consult_mt5 call is active at a time.
+    The next segment starts only after the previous result
+    has been saved successfully.
+    """
+
+    from app.mt5_thinker_room import consult_mt5
+
+    with get_connection() as conn:
+
+        job = conn.execute(
+            """
+            SELECT
+                jobs.id,
+                jobs.source_name,
+                jobs.status,
+                documents.cooked_content
+
+            FROM jobs
+
+            JOIN documents
+                ON documents.job_id = jobs.id
+
+            WHERE jobs.id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+        if job is None:
+            raise ValueError(f"Unknown job: {job_id}")
+
+        if job["status"] != "COOKED":
+            raise ValueError(
+                f"Job must be COOKED, got {job['status']}"
+            )
+
+        if not job["cooked_content"]:
+            raise ValueError("Cooked document is empty.")
+
+        cooked_content = job["cooked_content"]
+        source_name = job["source_name"]
+
+        conn.execute(
+            """
+            UPDATE jobs
+            SET status = 'TRANSLATING',
+                updated_at = ?,
+                error = NULL
+            WHERE id = ?
+            """,
+            (utc_now(), job_id),
+        )
+
+    try:
+
+        # ----------------------------------------------------
+        # Sequential translation
+        # ----------------------------------------------------
+
+        while True:
+
+            with get_connection() as conn:
+
+                segment = conn.execute(
+                    """
+                    SELECT *
+                    FROM segments
+                    WHERE job_id = ?
+                      AND status = 'PENDING'
+                    ORDER BY sequence ASC
+                    LIMIT 1
+                    """,
+                    (job_id,),
+                ).fetchone()
+
+                if segment is None:
+                    break
+
+                segment_id = segment["id"]
+
+                conn.execute(
+                    """
+                    UPDATE segments
+                    SET status = 'PROCESSING'
+                    WHERE id = ?
+                    """,
+                    (segment_id,),
+                )
+
+            # Only one request is sent at a time.
+            prompt = build_translation_prompt(
+                segment["source_text"]
+            )
+
+            result = consult_mt5({
+                "question": prompt
+            })
+
+            if not isinstance(result, dict):
+                raise RuntimeError(
+                    "consult_mt5 returned an invalid result."
+                )
+
+            if not result.get("success"):
+                raise RuntimeError(
+                    "consult_mt5 did not report success."
+                )
+
+            translated_text = result.get("answer")
+            model_key = result.get("model_key")
+
+            if not isinstance(translated_text, str):
+                raise RuntimeError(
+                    "Translation answer is not text."
+                )
+
+            translated_text = translated_text.strip()
+
+            if not translated_text:
+                raise RuntimeError(
+                    f"Empty translation for segment {segment['sequence']}"
+                )
+
+            if not model_key:
+                raise RuntimeError(
+                    "The model_key was not returned."
+                )
+
+            # Save before requesting the next segment.
+            with get_connection() as conn:
+
+                conn.execute(
+                    """
+                    UPDATE segments
+
+                    SET
+                        translated_text = ?,
+                        model_key = ?,
+                        status = 'TRANSLATED'
+
+                    WHERE id = ?
+                    """,
+                    (
+                        translated_text,
+                        str(model_key),
+                        segment_id,
+                    ),
+                )
+
+            print(
+                f"[TRANSLATION] "
+                f"Part {segment['sequence'] + 1} "
+                f"completed | Model: {model_key}"
+            )
+
+        # ----------------------------------------------------
+        # Reconstruct the complete Persian document
+        # ----------------------------------------------------
+
+        with get_connection() as conn:
+
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM segments
+                WHERE job_id = ?
+                ORDER BY sequence ASC
+                """,
+                (job_id,),
+            ).fetchall()
+
+        translated_content = cooked_content
+
+        # Apply replacements from the end to preserve offsets.
+        for segment in reversed(rows):
+
+            if segment["status"] != "TRANSLATED":
+                raise RuntimeError(
+                    f"Segment {segment['sequence']} "
+                    "has not been translated."
+                )
+
+            translated_content = (
+                translated_content[:segment["start_offset"]]
+                + segment["translated_text"]
+                + translated_content[segment["end_offset"]:]
+            )
+
+        # ----------------------------------------------------
+        # Collect unique model names in first-use order
+        # ----------------------------------------------------
+
+        used_models = []
+        seen_models = set()
+
+        for segment in rows:
+
+            model_key = segment["model_key"]
+
+            if model_key and model_key not in seen_models:
+                seen_models.add(model_key)
+                used_models.append(model_key)
+
+        # ----------------------------------------------------
+        # Insert model list below document identity
+        # and before the first debate record
+        # ----------------------------------------------------
+
+        first_record = re.search(
+            r"(?m)^\[\d+\]\s*\|",
+            translated_content,
+        )
+
+        if first_record is None:
+            raise RuntimeError(
+                "Could not locate the first debate record."
+            )
+
+        model_section = (
+            "## Persian Translation Models\n\n"
+            + "\n".join(
+                f"- `{model}`"
+                for model in used_models
+            )
+            + "\n\n"
+        )
+
+        translated_content = (
+            translated_content[:first_record.start()]
+            + model_section
+            + translated_content[first_record.start():]
+        )
+
+        # ----------------------------------------------------
+        # Write final file beside source file
+        # ----------------------------------------------------
+
+        source_path = Path(source_name)
+
+        if not source_path.is_absolute():
+            source_path = BASE_DIR.parent / source_path
+
+        output_path = source_path.with_name(
+            source_path.stem + "_FA" + source_path.suffix
+        )
+
+        output_path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        temporary_path = output_path.with_name(
+            output_path.name + ".tmp"
+        )
+
+        temporary_path.write_text(
+            translated_content,
+            encoding="utf-8",
+            newline="",
+        )
+
+        temporary_path.replace(output_path)
+
+        # ----------------------------------------------------
+        # Mark job as translated
+        # ----------------------------------------------------
+
+        now = utc_now()
+
+        with get_connection() as conn:
+
+            conn.execute(
+                """
+                UPDATE documents
+
+                SET
+                    translated_content = ?,
+                    translated_at = ?,
+                    translated_path = ?
+
+                WHERE job_id = ?
+                """,
+                (
+                    translated_content,
+                    now,
+                    str(output_path),
+                    job_id,
+                ),
+            )
+
+            conn.execute(
+                """
+                UPDATE jobs
+
+                SET
+                    status = 'TRANSLATED',
+                    updated_at = ?,
+                    finished_at = ?,
+                    error = NULL
+
+                WHERE id = ?
+                """,
+                (
+                    now,
+                    now,
+                    job_id,
+                ),
+            )
+
+        return {
+            "job_id": job_id,
+            "status": "TRANSLATED",
+            "source_name": source_name,
+            "output_path": str(output_path),
+            "translated_segments": len(rows),
+            "models_used": used_models,
+        }
+
+    except Exception as exc:
+
+        with get_connection() as conn:
+
+            conn.execute(
+                """
+                UPDATE jobs
+
+                SET
+                    status = 'FAILED',
+                    error = ?,
+                    updated_at = ?,
+                    finished_at = ?
+
+                WHERE id = ?
+                  AND status = 'TRANSLATING'
+                """,
+                (
+                    str(exc),
+                    utc_now(),
+                    utc_now(),
+                    job_id,
+                ),
+            )
+
         raise
 
 # ============================================================
