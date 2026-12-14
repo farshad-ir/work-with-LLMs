@@ -667,137 +667,333 @@ def source_to_markdown(source_text):
 # EXTRACT TRANSLATABLE PARAGRAPHS
 # ============================================================
 
+
 MIN_TRANSLATION_WORDS = 8
+TRANSLATION_BATCH_COUNT = 6
 
 
 def count_words(text: str) -> int:
-    """Count words, including common hyphenated expressions."""
-
-    return len(
-        re.findall(
-            r"\b[\w]+(?:['’\-][\w]+)*\b",
-            text,
-            flags=re.UNICODE,
-        )
-    )
+    return len(re.findall(
+        r"\b[\w]+(?:['’\-][\w]+)*\b",
+        text,
+        flags=re.UNICODE,
+    ))
 
 
 def extract_translation_segments(markdown: str) -> list[dict]:
     """
-    Extract ordinary Markdown paragraphs containing at least
-    MIN_TRANSLATION_WORDS words.
+    Extract ordinary paragraphs and Markdown list items.
 
-    Excluded:
-        - Headings
-        - Tables
-        - Record headers
-        - Code blocks
-        - Lists
-        - Blockquotes
-        - HTML/structural blocks
+    Tables, headings, record headers, code, quotes and HTML
+    remain unchanged.
 
-    Offsets refer to the exact cooked Markdown string.
+    List markers remain outside replacement offsets.
+    Every bullet and numbered item is translated, regardless
+    of its word count.
+
+    Ordinary paragraphs retain the eight-word minimum.
     """
 
     lines = markdown.splitlines(keepends=True)
-
-    protected = []
-    inside_code = False
-
-    for line in lines:
-        stripped = line.strip()
-
-        if re.match(r"^(```|~~~)", stripped):
-            protected.append(True)
-            inside_code = not inside_code
-            continue
-
-        is_protected = inside_code
-
-        if re.match(r"^#{1,6}\s", stripped):
-            is_protected = True
-
-        elif re.match(r"^\[\d+\]\s*\|", stripped):
-            is_protected = True
-
-        elif stripped.startswith("|"):
-            is_protected = True
-
-        elif re.match(r"^(?:[-+*]\s+|\d+[.)]\s+)", stripped):
-            is_protected = True
-
-        elif stripped.startswith(">"):
-            is_protected = True
-
-        elif re.match(r"^(---+|\*\*\*+|___+)$", stripped):
-            is_protected = True
-
-        elif stripped.startswith("<"):
-            is_protected = True
-
-        protected.append(is_protected)
-
     segments = []
 
-    current_lines = []
-    current_start = None
-    current_end = None
-    current_protected = False
+    paragraph_lines = []
+    paragraph_start = None
+    paragraph_end = None
 
+    list_start = None
+    list_end = None
+    list_text = None
+
+    inside_code = False
     offset = 0
 
-    def flush_block():
-        nonlocal current_lines
-        nonlocal current_start
-        nonlocal current_end
-        nonlocal current_protected
+    def add_segment(start, end, text, kind):
+        text = text.rstrip("\r\n")
 
-        if not current_lines:
+        if not text.strip():
             return
 
-        source_text = "".join(current_lines).rstrip("\r\n")
+        word_count = count_words(text)
 
-        if not current_protected:
-            word_count = count_words(source_text)
+        if kind == "list" or word_count >= MIN_TRANSLATION_WORDS:
+            segments.append({
+                "start_offset": start,
+                "end_offset": end,
+                "source_text": text,
+                "word_count": word_count,
+                "kind": kind,
+            })
 
-            if word_count >= MIN_TRANSLATION_WORDS:
-                segments.append({
-                    "start_offset": current_start,
-                    "end_offset": current_end,
-                    "source_text": source_text,
-                    "word_count": word_count,
-                })
+    def flush_paragraph():
+        nonlocal paragraph_lines
+        nonlocal paragraph_start
+        nonlocal paragraph_end
 
-        current_lines = []
-        current_start = None
-        current_end = None
-        current_protected = False
+        if paragraph_lines:
+            add_segment(
+                paragraph_start,
+                paragraph_end,
+                "".join(paragraph_lines).rstrip("\r\n"),
+                "paragraph",
+            )
 
-    for index, line in enumerate(lines):
+        paragraph_lines = []
+        paragraph_start = None
+        paragraph_end = None
+
+    def flush_list_item():
+        nonlocal list_start, list_end, list_text
+
+        if list_text is not None:
+            add_segment(
+                list_start,
+                list_end,
+                list_text,
+                "list",
+            )
+
+        list_start = None
+        list_end = None
+        list_text = None
+
+    list_pattern = re.compile(
+        r"^(\s*(?:[-+*]|\d+[.)])\s+)(.*)$"
+    )
+
+    for line in lines:
 
         content = line.rstrip("\r\n")
+        stripped = content.strip()
         line_length = len(line)
 
-        if not content.strip():
-            flush_block()
+        # Code blocks
+        if re.match(r"^(?:\x60{3}|~~~)", stripped):
+            flush_paragraph()
+            flush_list_item()
+            inside_code = not inside_code
             offset += line_length
             continue
 
-        if current_start is None:
-            current_start = offset
+        if inside_code:
+            offset += line_length
+            continue
 
-        current_lines.append(line)
+        # A record header and its body may appear on one line.
+        inline_record = re.match(
+            r"^(\[\d+\]\s*\|.*?\bcreated_at=[^\s]+)\s+(\S.*)$",
+            content,
+        )
 
-        current_end = offset + len(content)
+        if inline_record:
+            flush_paragraph()
+            flush_list_item()
 
-        if protected[index]:
-            current_protected = True
+            add_segment(
+                offset + inline_record.start(2),
+                offset + len(content),
+                inline_record.group(2),
+                "paragraph",
+            )
+
+            offset += line_length
+            continue
+
+        # Record header: skip only this line.
+        # The following body must remain eligible for translation.
+        if re.match(r"^\[\d+\]\s*\|", stripped):
+            flush_paragraph()
+            flush_list_item()
+            offset += line_length
+            continue
+
+        if not stripped:
+            flush_paragraph()
+            flush_list_item()
+            offset += line_length
+            continue
+
+        # Protected structural blocks
+        if (
+            re.match(r"^#{1,6}\s", stripped)
+            or stripped.startswith("|")
+            or stripped.startswith(">")
+            or re.match(r"^(---+|\*\*\*+|___+)$", stripped)
+            or stripped.startswith("<")
+        ):
+            flush_paragraph()
+            flush_list_item()
+            offset += line_length
+            continue
+
+        # Bullet and numbered items
+        list_match = list_pattern.match(content)
+
+        if list_match:
+            flush_paragraph()
+            flush_list_item()
+
+            prefix = list_match.group(1)
+
+            # Marker is excluded from translation.
+            list_start = offset + len(prefix)
+            list_end = offset + len(content)
+            list_text = list_match.group(2)
+
+            offset += line_length
+            continue
+
+        # Indented continuation of a list item
+        if list_text is not None and content[:1].isspace():
+            list_text += "\n" + content
+            list_end = offset + len(content)
+
+            offset += line_length
+            continue
+
+        flush_list_item()
+
+        if paragraph_start is None:
+            paragraph_start = offset
+
+        paragraph_lines.append(line)
+        paragraph_end = offset + len(content)
 
         offset += line_length
 
-    flush_block()
+    flush_paragraph()
+    flush_list_item()
 
     return segments
+
+
+def partition_segments(
+    segments: list[dict],
+    batch_count: int = TRANSLATION_BATCH_COUNT,
+) -> list[list[dict]]:
+
+    count = len(segments)
+
+    if count == 0:
+        return []
+
+    groups = min(batch_count, count)
+
+    # Character count is our approximate token-volume measure.
+    weights = [
+        max(1, len(item["source_text"]))
+        for item in segments
+    ]
+
+    prefix = [0]
+
+    for weight in weights:
+        prefix.append(prefix[-1] + weight)
+
+    target = prefix[-1] / groups
+
+    dp = [
+        [float("inf")] * (count + 1)
+        for _ in range(groups + 1)
+    ]
+
+    previous = [
+        [None] * (count + 1)
+        for _ in range(groups + 1)
+    ]
+
+    dp[0][0] = 0.0
+
+    for group in range(1, groups + 1):
+        for end in range(group, count + 1):
+            for start in range(group - 1, end):
+
+                batch_size = prefix[end] - prefix[start]
+
+                cost = (
+                    dp[group - 1][start]
+                    + (batch_size - target) ** 2
+                )
+
+                if cost < dp[group][end]:
+                    dp[group][end] = cost
+                    previous[group][end] = start
+
+    boundaries = []
+    end = count
+
+    for group in range(groups, 0, -1):
+        start = previous[group][end]
+        boundaries.append((start, end))
+        end = start
+
+    boundaries.reverse()
+
+    return [
+        segments[start:end]
+        for start, end in boundaries
+    ]
+
+
+def parse_partial_json_array(answer: str) -> list[dict]:
+    """
+    Extract every complete object from a JSON array,
+    even if the response was cut off before its end.
+    """
+
+    if not isinstance(answer, str):
+        return []
+
+    text = answer.strip()
+
+    fence = chr(96) * 3
+
+    if text.startswith(fence):
+        text = re.sub(
+            r"^\x60{3}[a-zA-Z0-9_-]*\s*",
+            "",
+            text,
+        )
+        text = re.sub(
+            r"\s*\x60{3}$",
+            "",
+            text,
+        )
+
+    array_start = text.find("[")
+
+    if array_start < 0:
+        return []
+
+    decoder = json.JSONDecoder()
+    position = array_start + 1
+    items = []
+
+    while position < len(text):
+
+        while position < len(text) and (
+            text[position].isspace()
+            or text[position] == ","
+        ):
+            position += 1
+
+        if position >= len(text) or text[position] == "]":
+            break
+
+        try:
+            item, next_position = decoder.raw_decode(
+                text,
+                position,
+            )
+        except json.JSONDecodeError:
+            break
+
+        if isinstance(item, dict):
+            items.append(item)
+
+        position = next_position
+
+    return items
 
 # ============================================================
 # PROCESS NEXT QUEUED JOB
@@ -922,18 +1118,458 @@ in Persian."""
 # BUILD TRANSLATION PROMPT
 # ============================================================
 
-def build_translation_prompt(source_text: str) -> str:
+
+def build_batch_translation_prompt(items: list[dict]) -> str:
+
+    payload = [
+        {
+            "id": item["part_id"],
+            "text": item["source_text"],
+        }
+        for item in items
+    ]
 
     return (
         TRANSLATION_CONTEXT
         + "\n\n"
         + TRANSLATION_TASK
         + "\n\n"
-        + "Translate ONLY the following extracted paragraph.\n"
-        + "Do not translate any other part of the document.\n"
-        + "Return only the Persian translation.\n\n"
-        + source_text
+        + "BATCH TRANSLATION INSTRUCTIONS\n"
+        + "Translate the natural-language text in EVERY item.\n"
+        + "Do not omit, summarize, merge, or reorder any item.\n"
+        + "Keep each id exactly unchanged.\n"
+        + "Return ONLY a valid JSON array.\n"
+        + 'Format: [{"id": 1, "translation": "Persian text"}]\n'
+        + "Return one object for each input id.\n"
+        + "Preserve Markdown emphasis and internal line breaks.\n"
+        + "Preserve technical identifiers, prices, timestamps,\n"
+        + "symbols, commands, and model names.\n"
+        + "Do not add explanations or Markdown fences.\n\n"
+        + json.dumps(
+            payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
     )
+
+
+def translate_job(job_id: str) -> dict:
+
+    from app.mt5_thinker_room import consult_mt5
+
+    with get_connection() as conn:
+
+        job = conn.execute(
+            """
+            SELECT
+                jobs.id,
+                jobs.source_name,
+                jobs.status,
+                documents.cooked_content
+            FROM jobs
+            JOIN documents ON documents.job_id = jobs.id
+            WHERE jobs.id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+        if job is None:
+            raise ValueError(f"Unknown job: {job_id}")
+
+        if job["status"] not in (
+            "COOKED",
+            "TRANSLATING",
+            "FAILED",
+        ):
+            raise ValueError(
+                f"Invalid job status: {job['status']}"
+            )
+
+        cooked_content = job["cooked_content"]
+        source_name = job["source_name"]
+
+        if not cooked_content:
+            raise ValueError("Cooked document is empty.")
+
+        # Reset only unfinished requests.
+        # Already translated parts remain untouched.
+        conn.execute(
+            """
+            UPDATE segments
+            SET status = 'PENDING'
+            WHERE job_id = ?
+              AND status = 'PROCESSING'
+            """,
+            (job_id,),
+        )
+
+        conn.execute(
+            """
+            UPDATE jobs
+            SET status = 'TRANSLATING',
+                updated_at = ?,
+                error = NULL
+            WHERE id = ?
+            """,
+            (utc_now(), job_id),
+        )
+
+        all_segments = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT sequence, start_offset, end_offset,
+                       source_text, status
+                FROM segments
+                WHERE job_id = ?
+                ORDER BY sequence
+                """,
+                (job_id,),
+            ).fetchall()
+        ]
+
+    batches = partition_segments(all_segments, 6)
+
+    if not batches:
+        raise RuntimeError("No translation segments found.")
+
+    batch_report = []
+
+    try:
+
+        for batch_number, batch in enumerate(batches, start=1):
+
+            first_sequence = batch[0]["sequence"]
+            last_sequence = batch[-1]["sequence"]
+
+            batch_chars = sum(
+                len(item["source_text"])
+                for item in batch
+            )
+
+            batch_words = sum(
+                count_words(item["source_text"])
+                for item in batch
+            )
+
+            batch_report.append({
+                "batch": batch_number,
+                "parts": len(batch),
+                "characters": batch_chars,
+                "words": batch_words,
+            })
+
+            print(
+                f"[TRANSLATION] Batch {batch_number}/6 "
+                f"| Parts: {len(batch)} "
+                f"| Characters: {batch_chars} "
+                f"| Words: {batch_words}"
+            )
+
+            # If a response was truncated, this loop sends
+            # only the parts that have not been saved yet.
+            while True:
+
+                with get_connection() as conn:
+
+                    pending_rows = conn.execute(
+                        """
+                        SELECT sequence, source_text
+                        FROM segments
+                        WHERE job_id = ?
+                          AND sequence BETWEEN ? AND ?
+                          AND status != 'TRANSLATED'
+                        ORDER BY sequence
+                        """,
+                        (
+                            job_id,
+                            first_sequence,
+                            last_sequence,
+                        ),
+                    ).fetchall()
+
+                    if not pending_rows:
+                        break
+
+                    pending_items = [
+                        {
+                            "part_id": int(row["sequence"]) + 1,
+                            "sequence": int(row["sequence"]),
+                            "source_text": row["source_text"],
+                        }
+                        for row in pending_rows
+                    ]
+
+                    conn.execute(
+                        """
+                        UPDATE segments
+                        SET status = 'PROCESSING'
+                        WHERE job_id = ?
+                          AND sequence BETWEEN ? AND ?
+                          AND status != 'TRANSLATED'
+                        """,
+                        (
+                            job_id,
+                            first_sequence,
+                            last_sequence,
+                        ),
+                    )
+
+                result = consult_mt5({
+                    "question": build_batch_translation_prompt(
+                        pending_items
+                    )
+                })
+
+                if not isinstance(result, dict):
+                    raise RuntimeError("Invalid Gateway result.")
+
+                if not result.get("success"):
+                    raise RuntimeError(
+                        f"Gateway failed in batch {batch_number}"
+                    )
+
+                answer = result.get("answer")
+                model_key = result.get("model_key")
+
+                if not isinstance(answer, str) or not model_key:
+                    raise RuntimeError(
+                        "Invalid translation answer or missing model_key."
+                    )
+
+                parsed_items = parse_partial_json_array(answer)
+
+                requested_ids = {
+                    item["part_id"]
+                    for item in pending_items
+                }
+
+                saved_ids = set()
+                save_rows = []
+
+                for item in parsed_items:
+
+                    try:
+                        part_id = int(item.get("id"))
+                    except (TypeError, ValueError):
+                        continue
+
+                    if (
+                        part_id not in requested_ids
+                        or part_id in saved_ids
+                    ):
+                        continue
+
+                    translated_text = item.get("translation")
+
+                    if not isinstance(translated_text, str):
+                        continue
+
+                    translated_text = translated_text.strip()
+
+                    if not translated_text:
+                        continue
+
+                    saved_ids.add(part_id)
+
+                    save_rows.append((
+                        translated_text,
+                        str(model_key),
+                        job_id,
+                        part_id - 1,
+                    ))
+
+                if not save_rows:
+                    raise RuntimeError(
+                        f"Batch {batch_number}: no complete JSON "
+                        "translation objects were received."
+                    )
+
+                # Save all complete translations immediately.
+                with get_connection() as conn:
+
+                    conn.executemany(
+                        """
+                        UPDATE segments
+                        SET translated_text = ?,
+                            model_key = ?,
+                            status = 'TRANSLATED'
+                        WHERE job_id = ?
+                          AND sequence = ?
+                        """,
+                        save_rows,
+                    )
+
+                for part_id in sorted(saved_ids):
+                    print(
+                        f"[TRANSLATION] Part {part_id} completed "
+                        f"| Model: {model_key}"
+                    )
+
+                remaining = len(pending_items) - len(saved_ids)
+
+                if remaining:
+                    print(
+                        f"[TRANSLATION] Batch {batch_number}: "
+                        f"{remaining} parts remain."
+                    )
+
+        # Reconstruct the document.
+        with get_connection() as conn:
+
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM segments
+                WHERE job_id = ?
+                ORDER BY sequence
+                """,
+                (job_id,),
+            ).fetchall()
+
+        translated_content = cooked_content
+
+        for segment in reversed(rows):
+
+            if segment["status"] != "TRANSLATED":
+                raise RuntimeError(
+                    f"Part {segment['sequence'] + 1} is incomplete."
+                )
+
+            translated_content = (
+                translated_content[:segment["start_offset"]]
+                + segment["translated_text"]
+                + translated_content[segment["end_offset"]:]
+            )
+
+        # Collect unique models.
+        used_models = []
+        seen_models = set()
+
+        for segment in rows:
+
+            model_key = segment["model_key"]
+
+            if model_key and model_key not in seen_models:
+                seen_models.add(model_key)
+                used_models.append(model_key)
+
+        first_record = re.search(
+            r"(?m)^\[\d+\]\s*\|",
+            translated_content,
+        )
+
+        if first_record is None:
+            raise RuntimeError("First debate record not found.")
+
+        model_section = (
+            "## Persian Translation Models\n\n"
+            + "\n".join(
+                f"- `{model}`"
+                for model in used_models
+            )
+            + "\n\n"
+        )
+
+        translated_content = (
+            translated_content[:first_record.start()]
+            + model_section
+            + translated_content[first_record.start():]
+        )
+
+        # Write final file.
+        source_path = Path(source_name)
+
+        if not source_path.is_absolute():
+            source_path = BASE_DIR.parent / source_path
+
+        output_path = source_path.with_name(
+            source_path.stem + "_FA" + source_path.suffix
+        )
+
+        output_path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        temporary_path = output_path.with_name(
+            output_path.name + ".tmp"
+        )
+
+        temporary_path.write_text(
+            translated_content,
+            encoding="utf-8",
+            newline="",
+        )
+
+        temporary_path.replace(output_path)
+
+        now = utc_now()
+
+        with get_connection() as conn:
+
+            conn.execute(
+                """
+                UPDATE documents
+                SET translated_content = ?,
+                    translated_at = ?,
+                    translated_path = ?
+                WHERE job_id = ?
+                """,
+                (
+                    translated_content,
+                    now,
+                    str(output_path),
+                    job_id,
+                ),
+            )
+
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = 'TRANSLATED',
+                    updated_at = ?,
+                    finished_at = ?,
+                    error = NULL
+                WHERE id = ?
+                """,
+                (now, now, job_id),
+            )
+
+        return {
+            "job_id": job_id,
+            "status": "TRANSLATED",
+            "source_name": source_name,
+            "output_path": str(output_path),
+            "translated_segments": len(rows),
+            "batches": batch_report,
+            "models_used": used_models,
+        }
+
+    except Exception as exc:
+
+        with get_connection() as conn:
+
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = 'FAILED',
+                    error = ?,
+                    updated_at = ?,
+                    finished_at = ?
+                WHERE id = ?
+                  AND status = 'TRANSLATING'
+                """,
+                (
+                    str(exc),
+                    utc_now(),
+                    utc_now(),
+                    job_id,
+                ),
+            )
+
+        raise
+
 
 
 # ============================================================
@@ -1033,7 +1669,7 @@ def translate_job(job_id: str) -> dict:
                 )
 
             # Only one request is sent at a time.
-            prompt = build_translation_prompt(
+            prompt = build_batch_translation_prompt(
                 segment["source_text"]
             )
 
