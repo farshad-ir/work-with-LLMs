@@ -626,6 +626,144 @@ def source_to_markdown(source_text):
     return result, converted_count, preserved_count
 
 
+
+
+# ============================================================
+# EXTRACT TRANSLATABLE PARAGRAPHS
+# ============================================================
+
+MIN_TRANSLATION_WORDS = 8
+
+
+def count_words(text: str) -> int:
+    """Count words, including common hyphenated expressions."""
+
+    return len(
+        re.findall(
+            r"\b[\w]+(?:['’\-][\w]+)*\b",
+            text,
+            flags=re.UNICODE,
+        )
+    )
+
+
+def extract_translation_segments(markdown: str) -> list[dict]:
+    """
+    Extract ordinary Markdown paragraphs containing at least
+    MIN_TRANSLATION_WORDS words.
+
+    Excluded:
+        - Headings
+        - Tables
+        - Record headers
+        - Code blocks
+        - Lists
+        - Blockquotes
+        - HTML/structural blocks
+
+    Offsets refer to the exact cooked Markdown string.
+    """
+
+    lines = markdown.splitlines(keepends=True)
+
+    protected = []
+    inside_code = False
+
+    for line in lines:
+        stripped = line.strip()
+
+        if re.match(r"^(```|~~~)", stripped):
+            protected.append(True)
+            inside_code = not inside_code
+            continue
+
+        is_protected = inside_code
+
+        if re.match(r"^#{1,6}\s", stripped):
+            is_protected = True
+
+        elif re.match(r"^\[\d+\]\s*\|", stripped):
+            is_protected = True
+
+        elif stripped.startswith("|"):
+            is_protected = True
+
+        elif re.match(r"^(?:[-+*]\s+|\d+[.)]\s+)", stripped):
+            is_protected = True
+
+        elif stripped.startswith(">"):
+            is_protected = True
+
+        elif re.match(r"^(---+|\*\*\*+|___+)$", stripped):
+            is_protected = True
+
+        elif stripped.startswith("<"):
+            is_protected = True
+
+        protected.append(is_protected)
+
+    segments = []
+
+    current_lines = []
+    current_start = None
+    current_end = None
+    current_protected = False
+
+    offset = 0
+
+    def flush_block():
+        nonlocal current_lines
+        nonlocal current_start
+        nonlocal current_end
+        nonlocal current_protected
+
+        if not current_lines:
+            return
+
+        source_text = "".join(current_lines)
+
+        if not current_protected:
+            word_count = count_words(source_text)
+
+            if word_count >= MIN_TRANSLATION_WORDS:
+                segments.append({
+                    "start_offset": current_start,
+                    "end_offset": current_end,
+                    "source_text": source_text,
+                    "word_count": word_count,
+                })
+
+        current_lines = []
+        current_start = None
+        current_end = None
+        current_protected = False
+
+    for index, line in enumerate(lines):
+
+        content = line.rstrip("\r\n")
+        line_length = len(line)
+
+        if not content.strip():
+            flush_block()
+            offset += line_length
+            continue
+
+        if current_start is None:
+            current_start = offset
+
+        current_lines.append(content)
+
+        current_end = offset + len(content)
+
+        if protected[index]:
+            current_protected = True
+
+        offset += line_length
+
+    flush_block()
+
+    return segments
+
 # ============================================================
 # PROCESS NEXT QUEUED JOB
 # ============================================================
@@ -650,10 +788,13 @@ def process_next_job():
         cooked, converted, preserved = source_to_markdown(
             job["raw_content"]
         )
-
+        
+        segments = extract_translation_segments(cooked)
+        
         complete_job(
             job_id=job_id,
             cooked_content=cooked,
+            segments=segments,
         )
 
         return {
@@ -663,6 +804,12 @@ def process_next_job():
             "preserved_records": preserved,
             "cooked_characters": len(cooked),
             "status": "COOKED",
+            "translatable_segments": len(segments),
+            "total_translation_words": sum(
+                item["word_count"] for item in segments
+            ),
+
+            
         }
 
     except Exception as exc:
