@@ -1,4 +1,4 @@
-
+import re
 import argparse
 import json
 import os
@@ -145,6 +145,167 @@ def load_env() -> Path:
 
     return root.resolve()
 
+
+def render_json_value(value, depth=2):
+    lines = []
+
+    if isinstance(value, dict):
+        for key, item in value.items():
+            level = min(depth, 6)
+            heading = "#" * level
+
+            lines.append(f"{heading} {key}")
+            lines.append("")
+
+            lines.extend(
+                render_json_value(item, depth + 1)
+            )
+
+            lines.append("")
+
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            if isinstance(item, (dict, list)):
+                level = min(depth, 6)
+                heading = "#" * level
+
+                lines.append(
+                    f"{heading} Item {index + 1}"
+                )
+                lines.append("")
+
+                lines.extend(
+                    render_json_value(item, depth + 1)
+                )
+
+                lines.append("")
+
+            else:
+                if isinstance(item, str):
+                    nested = parse_nested_json(item)
+
+                    if nested is not None:
+                        lines.extend(
+                            render_json_value(
+                                nested,
+                                depth + 1,
+                            )
+                        )
+                    else:
+                        lines.append(f"- {item}")
+
+                else:
+                    lines.append(f"- {item}")
+
+    elif isinstance(value, str):
+        nested = parse_nested_json(value)
+
+        if nested is not None:
+            lines.extend(
+                render_json_value(nested, depth)
+            )
+        else:
+            lines.extend(value.splitlines())
+
+    else:
+        lines.append(str(value))
+
+    return lines
+
+
+def parse_nested_json(value):
+    text = value.strip()
+
+    if not (
+        (text.startswith("{") and text.endswith("}"))
+        or
+        (text.startswith("[") and text.endswith("]"))
+    ):
+        return None
+
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+
+    if isinstance(parsed, (dict, list)):
+        return parsed
+
+    return None
+
+
+def source_to_markdown(source_text):
+    record_pattern = re.compile(
+        r"^\[\d+\]\s*\|\s*"
+        r"(SYSTEM|BUYER|SELLER|CRITIC)\s*\|\s*"
+        r"(CONTEXT|MESSAGE|PROMPT|TOOL_REQUEST|"
+        r"TOOL_RESULT|FINAL_RESULT)\b"
+    )
+
+    records = []
+    current_record = []
+
+    for line in source_text.splitlines(keepends=True):
+        if record_pattern.match(line):
+            if current_record:
+                records.append(current_record)
+
+            current_record = [line]
+
+        else:
+            if current_record:
+                current_record.append(line)
+            else:
+                records.append([line])
+
+    if current_record:
+        records.append(current_record)
+
+    output = []
+    converted_count = 0
+    preserved_count = 0
+
+    for record in records:
+        if not record:
+            continue
+
+        header = record[0]
+        body = "".join(record[1:])
+
+        output.append(header.rstrip("\r\n"))
+
+        if not body.strip():
+            output.append("")
+            continue
+
+        try:
+            parsed = json.loads(body)
+
+            if not isinstance(parsed, (dict, list)):
+                raise ValueError(
+                    "Record body is not a JSON container."
+                )
+
+            output.append("")
+            output.extend(
+                render_json_value(parsed)
+            )
+
+            converted_count += 1
+
+        except (ValueError, TypeError):
+            output.extend(
+                body.rstrip("\r\n").splitlines()
+            )
+
+            preserved_count += 1
+
+        output.append("")
+        output.append("")
+
+    result = "\n".join(output).rstrip() + "\n"
+
+    return result, converted_count, preserved_count
 
 # ------------------------------------------------------------
 # Gateway paths and status
@@ -682,280 +843,47 @@ class TranslationRunner:
     # Main operation
     # --------------------------------------------------------
 
+    
     def run(self):
-       
+
         print("Translation Runner")
         print(f"Gateway root: {self.root}")
         print(f"Source file : {self.source}")
 
         source_text = self.read_source()
 
-        if self.source.suffix.lower() != ".md":
-            raise RuntimeError(
-                "This test currently expects a Markdown source file."
-            )
-
         output_path = self.source.with_name(
             "SourceMarkdown.md"
         )
 
-        output_path.write_text(
-            source_text,
-            encoding="utf-8",
+        output_text, converted_count, preserved_count = (
+            source_to_markdown(source_text)
         )
 
+        with output_path.open(
+            "w",
+            encoding="utf-8",
+            newline="",
+        ) as file:
+            file.write(output_text)
+
         print("\n" + "=" * 65)
-        print("SOURCE MARKDOWN CREATED")
+        print("SOURCE MARKDOWN CONVERSION COMPLETED")
         print("=" * 65)
-        print(f"Source file : {self.source}")
-        print(f"Output file : {output_path}")
-        print(f"Characters  : {len(source_text)}")
-        print("Content     : Preserved exactly")
-        print("Gateway     : NOT USED")
-        print("Markers     : NOT STARTED")
-        print("Translation : NOT STARTED")
+
+        print(f"Source file       : {self.source}")
+        print(f"Output file       : {output_path}")
+        print(f"Source characters : {len(source_text)}")
+        print(f"Output characters : {len(output_text)}")
+        print(f"JSON converted    : {converted_count}")
+        print(f"Raw preserved     : {preserved_count}")
+
+        print("Gateway           : NOT USED")
+        print("Markers           : NOT STARTED")
+        print("Translation       : NOT STARTED")
 
         return
 
-        if not self.gateway_dir.is_dir():
-            raise RuntimeError(
-                f"Gateway directory not found:\n{self.gateway_dir}"
-            )
-
-        if not self.received_dir.is_dir():
-            raise RuntimeError(
-                f"Received directory not found:\n{self.received_dir}"
-            )
-
-        self.check_gateway_ready()
-
-       
-        # --- Marker phase: one request, one response ---
-
-        self.check_gateway_ready()
-
-        command_data, blocks, markers = (
-            self.build_marker_command()
-        )
-
-        atomic_write_json(
-            self.commands_file,
-            command_data,
-        )
-
-        print("\nMarker request written to commands.json.")
-
-        request_id = self.wait_for_request_id()
-
-        response_path, response_data = (
-            self.wait_for_response(request_id)
-        )
-
-        marker_data = self.display_response(
-            response_path,
-            response_data,
-        )
-
-
-        # Validate marker response using protocol
-        try:
-            translation_protocol.validate_marker_translation_response(
-                markers, marker_data
-            )
-        except ValueError as exc:
-            raise RuntimeError(f"Marker response validation failed: {exc}")
-
-
-        # --- Follow-up for single-equivalent markers ---
-
-        single_markers = []
-
-        for marker in marker_data["markers"]:
-            equivalents = marker.get("equivalents", [])
-
-            if (
-                isinstance(equivalents, list)
-                and len(equivalents) == 1
-            ):
-                single_markers.append(marker)
-
-        if single_markers:
-            print(
-                f"\nRequesting additional equivalents for "
-                f"{len(single_markers)} markers."
-            )
-
-            followup_markers = [
-                marker
-                for marker in markers
-                if any(
-                    marker.marker_id == item.get("marker_id")
-                    for item in single_markers
-                )
-            ]
-
-
-           
-
-            followup_sent = False
-
-            try:
-                followup_command = (
-                    self.build_marker_followup_command(
-                        followup_markers,
-                        single_markers,
-                    )
-                )
-
-                self.check_gateway_ready()
-
-                atomic_write_json(
-                    self.commands_file,
-                    followup_command,
-                )
-
-                followup_sent = True
-
-                print("Marker follow-up request written.")
-
-                followup_request_id = (
-                    self.wait_for_request_id()
-                )
-
-                followup_path, followup_response = (
-                    self.wait_for_response(
-                        followup_request_id
-                    )
-                )
-
-                followup_data = self.display_response(
-                    followup_path,
-                    followup_response,
-                )
-
-                translation_protocol.validate_marker_translation_response(
-                    followup_markers,
-                    followup_data,
-                )
-
-                original_by_id = {
-                    item["marker_id"]: item
-                    for item in marker_data["markers"]
-                }
-
-                for item in followup_data["markers"]:
-                    marker_id = item["marker_id"]
-
-                    old_equivalents = (
-                        original_by_id[marker_id]["equivalents"]
-                    )
-
-                    new_equivalents = item["equivalents"]
-
-                    merged = []
-                    seen = set()
-
-                    for equivalent in (
-                        old_equivalents + new_equivalents
-                    ):
-                        text = equivalent["text"].strip()
-                        normalized = text.casefold()
-
-                        if normalized in seen:
-                            continue
-
-                        seen.add(normalized)
-                        merged.append(equivalent)
-
-                    original_by_id[marker_id]["equivalents"] = merged
-
-                print(
-                    "Marker follow-up completed. "
-                    "Original equivalents retained where "
-                    "no additional equivalent was provided."
-                )
-
-            except Exception as exc:
-
-                print(
-                    "WARNING: Marker follow-up failed. "
-                    "Original marker equivalents will be used. "
-                    f"Reason: {exc}"
-                )
-
-                if followup_sent:
-                    self.wait_for_gateway_idle()
-
-                    print(
-                        "Gateway is clean and IDLE. "
-                        "Continuing with original marker equivalents."
-                    )
-
-
-
-        # --- Save human-readable marker translations and stop ---
-
-        marker_output_path = self.source.with_name(
-            "MarkerTranslations.md"
-        )
-
-        source_by_id = {
-            marker.marker_id: marker
-            for marker in markers
-        }
-
-        lines = [
-            "# Marker Translations",
-            "",
-            "| شماره بند و عبارت انگلیسی | معادل‌های فارسی |",
-            "|---|---|",
-        ]
-
-        for item in marker_data["markers"]:
-            marker_id = item["marker_id"]
-            source_marker = source_by_id[marker_id]
-
-            sequence_id = source_marker.sequence_id
-            position = source_marker.position
-            source_phrase = (
-                source_marker.source_phrase
-                .replace("|", "\\|")
-                .replace("\n", " ")
-                .strip()
-            )
-
-            equivalents = [
-                equivalent["text"].strip()
-                for equivalent in item["equivalents"]
-            ]
-
-            translations = "، ".join(equivalents) if equivalents else "—"
-
-            first_column = (
-                f"بند {sequence_id} — {marker_id} "
-                f"({position}) — {source_phrase or '—'}"
-            )
-
-            lines.append(
-                f"| {first_column} | {translations} |"
-            )
-
-        output_content = "\n".join(lines) + "\n"
-
-        marker_output_path.write_text(
-            output_content,
-            encoding="utf-8",
-        )
-
-        print("\n" + "=" * 65)
-        print("MARKER TRANSLATIONS SAVED")
-        print("=" * 65)
-        print(f"Output file : {marker_output_path}")
-        print(f"Marker count: {len(marker_data['markers'])}")
-        print("Format      : Markdown")
-        print("Runner stopped. Sequence translation was not started.")
-
-        return
 
 
 
