@@ -1218,7 +1218,7 @@ def translate_job(job_id: str) -> dict:
                 len(item["source_text"])
                 for item in batch
             )
-
+            
             batch_words = sum(
                 count_words(item["source_text"])
                 for item in batch
@@ -1232,7 +1232,7 @@ def translate_job(job_id: str) -> dict:
             })
 
             print(
-                f"[TRANSLATION] Batch {batch_number}/6 "
+                f"[TRANSLATION] Batch {batch_number}/{len(batches)} "
                 f"| Parts: {len(batch)} "
                 f"| Characters: {batch_chars} "
                 f"| Words: {batch_words}"
