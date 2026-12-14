@@ -1342,7 +1342,11 @@ def translate_job(job_id: str) -> dict:
                     ):
                         continue
 
+                    
                     translated_text = item.get("translation")
+
+                    if not isinstance(translated_text, str):
+                        translated_text = item.get("text")
 
                     if not isinstance(translated_text, str):
                         continue
