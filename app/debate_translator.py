@@ -1337,7 +1337,14 @@ def translate_job(job_id: str) -> dict:
                         "Invalid translation answer or missing model_key."
                     )
 
-                parsed_items = parse_partial_json_array(answer)
+                print(
+                    f"[TRANSLATION DEBUG] "
+                    f"Batch: {batch_number} | "
+                    f"Answer chars: {len(answer)} | "
+                    f"Finish: {result.get('finish_reason')} | "
+                    f"Usage: {result.get('usage')} | "
+                    f"Preview: {answer[:500]!r}"
+                )
 
                 requested_ids = {
                     item["part_id"]
@@ -1382,7 +1389,11 @@ def translate_job(job_id: str) -> dict:
                 if not save_rows:
                     raise RuntimeError(
                         f"Batch {batch_number}: no complete JSON "
-                        "translation objects were received."
+                        f"translation objects were received. "
+                        f"Answer chars={len(answer)}, "
+                        f"finish_reason={result.get('finish_reason')}, "
+                        f"usage={result.get('usage')}, "
+                        f"preview={answer[:1000]!r}"
                     )
 
                 # Save all complete translations immediately.

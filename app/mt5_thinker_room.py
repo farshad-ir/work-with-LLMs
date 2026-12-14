@@ -208,12 +208,23 @@ def consult_mt5(
 
             output_chars = len(answer)
 
+            finish_reason = choices[0].get("finish_reason")
+            usage = provider_payload.get("usage")
+
             _record_result(
                 model_key=model_key,
                 input_chars=input_chars,
                 success=True,
                 output_chars=output_chars,
             )
+
+            return {
+                "success": True,
+                "model_key": model_key,
+                "answer": answer,
+                "finish_reason": finish_reason,
+                "usage": usage,
+            }
 
             return {
                 "success": True,
