@@ -1287,10 +1287,24 @@ def translate_job(job_id: str) -> dict:
                         ),
                     )
 
+
+                base_prompt = build_batch_translation_prompt(
+                    pending_items
+                )
+                
+                conversation = [
+                    {
+                        "role": "user",
+                        "content": base_prompt,
+                    }
+                ]
+                
+                MAX_RECOVERY_ATTEMPTS = 5
+                recovery_attempt = 0
+
                 result = consult_mt5({
-                    "question": build_batch_translation_prompt(
-                        pending_items
-                    )
+                    "question": base_prompt,
+                    "messages": conversation,
                 })
 
                 if not isinstance(result, dict):
@@ -1317,7 +1331,16 @@ def translate_job(job_id: str) -> dict:
                     f"Usage: {result.get('usage')} | "
                     f"Preview: {answer[:500]!r}"
                 )
-
+                if answer.strip():
+                    conversation.append({
+                        "role": "assistant",
+                        "content": answer,
+                    })
+                else:
+                    conversation.append({
+                        "role": "assistant",
+                        "content": "[Empty response]",
+                    })
                 parsed_items = parse_partial_json_array(answer)
                 
 
@@ -1365,15 +1388,42 @@ def translate_job(job_id: str) -> dict:
                         part_id - 1,
                     ))
 
-                if not save_rows:
-                    raise RuntimeError(
-                        f"Batch {batch_number}: no complete JSON "
-                        f"translation objects were received. "
-                        f"Answer chars={len(answer)}, "
-                        f"finish_reason={result.get('finish_reason')}, "
-                        f"usage={result.get('usage')}, "
-                        f"preview={answer[:1000]!r}"
-                    )
+                    if not save_rows:
+                    
+                        if recovery_attempt >= MAX_RECOVERY_ATTEMPTS:
+                            raise RuntimeError(
+                                f"Batch {batch_number}: recovery failed after "
+                                f"{MAX_RECOVERY_ATTEMPTS} attempts. "
+                                f"Last answer chars={len(answer)}"
+                            )
+                    
+                        recovery_attempt += 1
+                    
+                        print(
+                            f"[TRANSLATION RECOVERY] "
+                            f"Batch {batch_number} | "
+                            f"Attempt {recovery_attempt}/"
+                            f"{MAX_RECOVERY_ATTEMPTS} | "
+                            f"Answer chars: {len(answer)}"
+                        )
+                    
+                        conversation.append({
+                            "role": "user",
+                            "content": (
+                                "Your previous response did not contain any valid "
+                                "translation objects, or it was empty.\n"
+                                "Please explain briefly why you did not provide a "
+                                "valid answer, then correct the problem.\n"
+                                "You must now translate ALL requested items.\n"
+                                "Return ONLY a valid JSON array using exactly this "
+                                'format: [{"id": 1, "translation": "..."}].\n'
+                                "Do not omit any item. Preserve every original ID.\n"
+                                "The original translation request and input items "
+                                "are already present in this conversation."
+                            ),
+                        })
+                    
+                        continue
 
                 # Save all complete translations immediately.
                 with get_connection() as conn:
