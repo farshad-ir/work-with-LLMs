@@ -1200,7 +1200,7 @@ def translate_job(job_id: str) -> dict:
             ).fetchall()
         ]
 
-    batches = partition_segments(all_segments, 6)
+    batches = partition_segments(all_segments)
 
     if not batches:
         raise RuntimeError("No translation segments found.")
