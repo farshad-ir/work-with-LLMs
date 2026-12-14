@@ -109,8 +109,13 @@ def consult_mt5(
             selected_model.get("key")
             or f"{provider_name}:{model_id}"
         )
-
+        
         try:
+            if model_key == "nvidia:nvidia/nemotron-3.5-content-safety":
+                raise ValueError(
+                    "MT5_REJECTED_MODEL: Model is not suitable for MT5."
+                )
+        
             config = load_config()
             providers = config.get("providers", {})
 
