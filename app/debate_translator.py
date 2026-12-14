@@ -667,9 +667,8 @@ def source_to_markdown(source_text):
 # EXTRACT TRANSLATABLE PARAGRAPHS
 # ============================================================
 
-
 MIN_TRANSLATION_WORDS = 8
-TRANSLATION_BATCH_COUNT = 6
+TRANSLATION_BATCH_MAX_WORDS = 1200
 
 
 def count_words(text: str) -> int:
@@ -867,72 +866,45 @@ def extract_translation_segments(markdown: str) -> list[dict]:
     return segments
 
 
+
 def partition_segments(
     segments: list[dict],
-    batch_count: int = TRANSLATION_BATCH_COUNT,
+    max_words: int = TRANSLATION_BATCH_MAX_WORDS,
 ) -> list[list[dict]]:
+    """
+    Split translation segments into sequential batches.
 
-    count = len(segments)
+    Each batch targets max_words, without splitting
+    individual translation segments.
+    """
 
-    if count == 0:
+    if not segments:
         return []
 
-    groups = min(batch_count, count)
+    batches = []
+    current_batch = []
+    current_words = 0
 
-    # Character count is our approximate token-volume measure.
-    weights = [
-        max(1, len(item["source_text"]))
-        for item in segments
-    ]
+    for item in segments:
+        text = item.get("source_text", "")
+        words = max(1, count_words(text))
 
-    prefix = [0]
+        if (
+            current_batch
+            and current_words + words > max_words
+        ):
+            batches.append(current_batch)
+            current_batch = []
+            current_words = 0
 
-    for weight in weights:
-        prefix.append(prefix[-1] + weight)
+        current_batch.append(item)
+        current_words += words
 
-    target = prefix[-1] / groups
+    if current_batch:
+        batches.append(current_batch)
 
-    dp = [
-        [float("inf")] * (count + 1)
-        for _ in range(groups + 1)
-    ]
+    return batches
 
-    previous = [
-        [None] * (count + 1)
-        for _ in range(groups + 1)
-    ]
-
-    dp[0][0] = 0.0
-
-    for group in range(1, groups + 1):
-        for end in range(group, count + 1):
-            for start in range(group - 1, end):
-
-                batch_size = prefix[end] - prefix[start]
-
-                cost = (
-                    dp[group - 1][start]
-                    + (batch_size - target) ** 2
-                )
-
-                if cost < dp[group][end]:
-                    dp[group][end] = cost
-                    previous[group][end] = start
-
-    boundaries = []
-    end = count
-
-    for group in range(groups, 0, -1):
-        start = previous[group][end]
-        boundaries.append((start, end))
-        end = start
-
-    boundaries.reverse()
-
-    return [
-        segments[start:end]
-        for start, end in boundaries
-    ]
 
 
 def parse_partial_json_array(answer: str) -> list[dict]:
@@ -1345,6 +1317,9 @@ def translate_job(job_id: str) -> dict:
                     f"Usage: {result.get('usage')} | "
                     f"Preview: {answer[:500]!r}"
                 )
+
+                parsed_items = parse_partial_json_array(answer)
+                
 
                 requested_ids = {
                     item["part_id"]
