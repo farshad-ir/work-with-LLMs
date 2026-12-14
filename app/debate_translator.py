@@ -1238,8 +1238,13 @@ def translate_job(job_id: str) -> dict:
                 f"| Words: {batch_words}"
             )
 
-            # If a response was truncated, this loop sends
-            # only the parts that have not been saved yet.
+
+            # Keep the conversation and recovery counter for the
+            # entire batch, not for each iteration of the while loop.
+            conversation = []
+            MAX_RECOVERY_ATTEMPTS = 5
+            recovery_attempt = 0
+
             while True:
 
                 with get_connection() as conn:
@@ -1287,24 +1292,29 @@ def translate_job(job_id: str) -> dict:
                         ),
                     )
 
-
-                base_prompt = build_batch_translation_prompt(
+                # Every request includes the current remaining items.
+                current_prompt = build_batch_translation_prompt(
                     pending_items
                 )
-                
-                conversation = [
-                    {
-                        "role": "user",
-                        "content": base_prompt,
-                    }
-                ]
-                
-                MAX_RECOVERY_ATTEMPTS = 5
-                recovery_attempt = 0
+
+                conversation.append({
+                    "role": "user",
+                    "content": current_prompt,
+                })
+
+                # consult_mt5 currently sends only inquiry["question"].
+                # Therefore serialize the complete conversation into
+                # that question to preserve context across recovery calls.
+                history_prompt = "\n\n".join(
+                    (
+                        "USER:\n" if message["role"] == "user"
+                        else "ASSISTANT:\n"
+                    ) + message["content"]
+                    for message in conversation
+                )
 
                 result = consult_mt5({
-                    "question": base_prompt,
-                    "messages": conversation,
+                    "question": history_prompt,
                 })
 
                 if not isinstance(result, dict):
@@ -1331,18 +1341,14 @@ def translate_job(job_id: str) -> dict:
                     f"Usage: {result.get('usage')} | "
                     f"Preview: {answer[:500]!r}"
                 )
-                if answer.strip():
-                    conversation.append({
-                        "role": "assistant",
-                        "content": answer,
-                    })
-                else:
-                    conversation.append({
-                        "role": "assistant",
-                        "content": "[Empty response]",
-                    })
+
+                conversation.append({
+                    "role": "assistant",
+                    "content": answer if answer.strip()
+                    else "[Empty response]",
+                })
+
                 parsed_items = parse_partial_json_array(answer)
-                
 
                 requested_ids = {
                     item["part_id"]
@@ -1365,7 +1371,6 @@ def translate_job(job_id: str) -> dict:
                     ):
                         continue
 
-                    
                     translated_text = item.get("translation")
 
                     if not isinstance(translated_text, str):
@@ -1388,44 +1393,46 @@ def translate_job(job_id: str) -> dict:
                         part_id - 1,
                     ))
 
-                    if not save_rows:
-                    
-                        if recovery_attempt >= MAX_RECOVERY_ATTEMPTS:
-                            raise RuntimeError(
-                                f"Batch {batch_number}: recovery failed after "
-                                f"{MAX_RECOVERY_ATTEMPTS} attempts. "
-                                f"Last answer chars={len(answer)}"
-                            )
-                    
-                        recovery_attempt += 1
-                    
-                        print(
-                            f"[TRANSLATION RECOVERY] "
-                            f"Batch {batch_number} | "
-                            f"Attempt {recovery_attempt}/"
-                            f"{MAX_RECOVERY_ATTEMPTS} | "
-                            f"Answer chars: {len(answer)}"
-                        )
-                    
-                        conversation.append({
-                            "role": "user",
-                            "content": (
-                                "Your previous response did not contain any valid "
-                                "translation objects, or it was empty.\n"
-                                "Please explain briefly why you did not provide a "
-                                "valid answer, then correct the problem.\n"
-                                "You must now translate ALL requested items.\n"
-                                "Return ONLY a valid JSON array using exactly this "
-                                'format: [{"id": 1, "translation": "..."}].\n'
-                                "Do not omit any item. Preserve every original ID.\n"
-                                "The original translation request and input items "
-                                "are already present in this conversation."
-                            ),
-                        })
-                    
-                        continue
+                # Recovery belongs OUTSIDE the item-processing loop.
+                # An empty or wholly invalid response triggers dialogue.
+                if not save_rows:
 
-                # Save all complete translations immediately.
+                    if recovery_attempt >= MAX_RECOVERY_ATTEMPTS:
+                        raise RuntimeError(
+                            f"Batch {batch_number}: recovery failed after "
+                            f"{MAX_RECOVERY_ATTEMPTS} attempts. "
+                            f"Last answer chars={len(answer)}"
+                        )
+
+                    recovery_attempt += 1
+
+                    print(
+                        f"[TRANSLATION RECOVERY] "
+                        f"Batch {batch_number} | "
+                        f"Attempt {recovery_attempt}/"
+                        f"{MAX_RECOVERY_ATTEMPTS} | "
+                        f"Answer chars: {len(answer)}"
+                    )
+
+                    conversation.append({
+                        "role": "user",
+                        "content": (
+                            "Your previous response was empty or did not "
+                            "contain any valid translation objects.\n"
+                            "Please briefly explain why you could not "
+                            "provide a valid answer, then correct the problem.\n"
+                            "Translate the requested items again.\n"
+                            "Return ONLY a valid JSON array in this format:\n"
+                            '[{"id": 1, "translation": "Persian text"}]\n'
+                            "Preserve every original ID. Do not omit any item. "
+                            "The original request and input items are included "
+                            "in the conversation above."
+                        ),
+                    })
+
+                    continue
+
+                # Save every valid translation immediately.
                 with get_connection() as conn:
 
                     conn.executemany(
@@ -1453,6 +1460,7 @@ def translate_job(job_id: str) -> dict:
                         f"[TRANSLATION] Batch {batch_number}: "
                         f"{remaining} parts remain."
                     )
+
 
         # Reconstruct the document.
         with get_connection() as conn:
