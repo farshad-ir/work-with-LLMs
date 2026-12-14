@@ -1,1 +1,677 @@
+
+"""
+Debate Translator
+-----------------
+Phase 1: SQLite job queue and document storage.
+
+Database:
+    app/translation.db
+
+Job lifecycle:
+    QUEUED -> PROCESSING -> COOKED
+                         -> FAILED
+"""
+
+from __future__ import annotations
+
+import json
 import re
+import hashlib
+import sqlite3
+import uuid
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = BASE_DIR / "translation.db"
+
+POLL_INTERVAL = 2
+
+
+# ============================================================
+# HELPERS
+# ============================================================
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(
+        str(DB_PATH),
+        timeout=30,
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+# ============================================================
+# DATABASE INITIALIZATION
+# ============================================================
+
+def init_db() -> None:
+    """Create the database and required tables."""
+
+    with get_connection() as conn:
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                source_name TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'QUEUED',
+
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                started_at TEXT,
+                finished_at TEXT,
+
+                error TEXT
+            );
+
+
+            CREATE INDEX IF NOT EXISTS idx_jobs_status
+            ON jobs(status, created_at);
+
+
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL UNIQUE,
+
+                raw_content TEXT NOT NULL,
+                cooked_content TEXT,
+
+                created_at TEXT NOT NULL,
+                cooked_at TEXT,
+
+                FOREIGN KEY(job_id)
+                    REFERENCES jobs(id)
+                    ON DELETE CASCADE
+            );
+
+
+            CREATE TABLE IF NOT EXISTS segments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+
+                sequence INTEGER NOT NULL,
+                start_offset INTEGER NOT NULL,
+                end_offset INTEGER NOT NULL,
+
+                source_text TEXT NOT NULL,
+                translated_text TEXT,
+
+                status TEXT NOT NULL DEFAULT 'PENDING',
+
+                FOREIGN KEY(job_id)
+                    REFERENCES jobs(id)
+                    ON DELETE CASCADE,
+
+                UNIQUE(job_id, sequence)
+            );
+
+
+            CREATE INDEX IF NOT EXISTS idx_segments_job
+            ON segments(job_id, sequence);
+            """
+        )
+
+
+# ============================================================
+# SUBMIT NEW DEBATE
+# ============================================================
+
+def submit_content(
+    source_name: str,
+    raw_content: str,
+) -> str:
+    """
+    Submit a completed debate to the translator queue.
+
+    Returns:
+        job_id
+    """
+
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        raise ValueError("raw_content cannot be empty")
+
+    if not source_name:
+        raise ValueError("source_name cannot be empty")
+
+    job_id = str(uuid.uuid4())
+
+    content_hash = hashlib.sha256(
+        raw_content.encode("utf-8")
+    ).hexdigest()
+
+    now = utc_now()
+
+    with get_connection() as conn:
+
+        conn.execute(
+            """
+            INSERT INTO jobs (
+                id,
+                source_name,
+                content_hash,
+                status,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, 'QUEUED', ?, ?)
+            """,
+            (
+                job_id,
+                source_name,
+                content_hash,
+                now,
+                now,
+            ),
+        )
+
+        conn.execute(
+            """
+            INSERT INTO documents (
+                job_id,
+                raw_content,
+                created_at
+            )
+            VALUES (?, ?, ?)
+            """,
+            (
+                job_id,
+                raw_content,
+                now,
+            ),
+        )
+
+    return job_id
+
+
+# ============================================================
+# CLAIM NEXT JOB
+# ============================================================
+
+def claim_next_job() -> Optional[dict]:
+    """
+    Atomically claim the oldest QUEUED job.
+
+    Returns:
+        Job dictionary, or None if queue is empty.
+    """
+
+    with get_connection() as conn:
+
+        conn.execute("BEGIN IMMEDIATE")
+
+        row = conn.execute(
+            """
+            SELECT
+                jobs.id,
+                jobs.source_name,
+                jobs.status,
+                documents.raw_content
+
+            FROM jobs
+
+            JOIN documents
+                ON documents.job_id = jobs.id
+
+            WHERE jobs.status = 'QUEUED'
+
+            ORDER BY jobs.created_at ASC
+
+            LIMIT 1
+            """
+        ).fetchone()
+
+        if row is None:
+            return None
+
+        now = utc_now()
+
+        result = conn.execute(
+            """
+            UPDATE jobs
+
+            SET
+                status = 'PROCESSING',
+                started_at = ?,
+                updated_at = ?
+
+            WHERE id = ?
+              AND status = 'QUEUED'
+            """,
+            (
+                now,
+                now,
+                row["id"],
+            ),
+        )
+
+        if result.rowcount != 1:
+            return None
+
+        return {
+            "id": row["id"],
+            "source_name": row["source_name"],
+            "raw_content": row["raw_content"],
+            "status": "PROCESSING",
+        }
+
+
+# ============================================================
+# COMPLETE JOB
+# ============================================================
+
+def complete_job(
+    job_id: str,
+    cooked_content: str,
+    segments: Optional[list[dict]] = None,
+) -> None:
+    """
+    Save cooked Markdown and mark the job as COOKED.
+
+    Segment format:
+        {
+            "start_offset": 0,
+            "end_offset": 20,
+            "source_text": "Example text"
+        }
+    """
+
+    now = utc_now()
+
+    with get_connection() as conn:
+
+        row = conn.execute(
+            """
+            SELECT status
+            FROM jobs
+            WHERE id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+        if row is None:
+            raise ValueError(f"Unknown job: {job_id}")
+
+        if row["status"] != "PROCESSING":
+            raise ValueError(
+                f"Job is not PROCESSING: {row['status']}"
+            )
+
+        conn.execute(
+            """
+            UPDATE documents
+
+            SET
+                cooked_content = ?,
+                cooked_at = ?
+
+            WHERE job_id = ?
+            """,
+            (
+                cooked_content,
+                now,
+                job_id,
+            ),
+        )
+
+        if segments is not None:
+
+            conn.execute(
+                "DELETE FROM segments WHERE job_id = ?",
+                (job_id,),
+            )
+
+            for sequence, segment in enumerate(segments):
+
+                conn.execute(
+                    """
+                    INSERT INTO segments (
+                        job_id,
+                        sequence,
+                        start_offset,
+                        end_offset,
+                        source_text
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        job_id,
+                        sequence,
+                        segment["start_offset"],
+                        segment["end_offset"],
+                        segment["source_text"],
+                    ),
+                )
+
+        conn.execute(
+            """
+            UPDATE jobs
+
+            SET
+                status = 'COOKED',
+                updated_at = ?,
+                finished_at = ?,
+                error = NULL
+
+            WHERE id = ?
+            """,
+            (
+                now,
+                now,
+                job_id,
+            ),
+        )
+
+
+# ============================================================
+# MARK JOB AS FAILED
+# ============================================================
+
+def fail_job(
+    job_id: str,
+    error: str,
+) -> None:
+
+    now = utc_now()
+
+    with get_connection() as conn:
+
+        conn.execute(
+            """
+            UPDATE jobs
+
+            SET
+                status = 'FAILED',
+                error = ?,
+                updated_at = ?,
+                finished_at = ?
+
+            WHERE id = ?
+              AND status = 'PROCESSING'
+            """,
+            (
+                str(error),
+                now,
+                now,
+                job_id,
+            ),
+        )
+
+
+# ============================================================
+# JOB INFORMATION
+# ============================================================
+
+def get_job(job_id: str) -> Optional[dict]:
+
+    with get_connection() as conn:
+
+        row = conn.execute(
+            """
+            SELECT
+                jobs.*,
+                documents.raw_content,
+                documents.cooked_content
+
+            FROM jobs
+
+            LEFT JOIN documents
+                ON documents.job_id = jobs.id
+
+            WHERE jobs.id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+        return dict(row) if row else None
+
+
+def get_queue_status() -> dict:
+
+    with get_connection() as conn:
+
+        rows = conn.execute(
+            """
+            SELECT status, COUNT(*) AS count
+            FROM jobs
+            GROUP BY status
+            """
+        ).fetchall()
+
+        return {
+            row["status"]: row["count"]
+            for row in rows
+        }
+
+
+
+# ============================================================
+# SOURCE TO MARKDOWN COOKING
+# Adapted from tests/log/translation_runner.py
+# ============================================================
+
+def parse_nested_json(value):
+    text = value.strip()
+
+    if not (
+        (text.startswith("{") and text.endswith("}"))
+        or
+        (text.startswith("[") and text.endswith("]"))
+    ):
+        return None
+
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+
+    if isinstance(parsed, (dict, list)):
+        return parsed
+
+    return None
+
+
+def render_json_value(value, depth=2):
+    lines = []
+
+    if isinstance(value, dict):
+        for key, item in value.items():
+            level = min(depth, 6)
+            heading = "#" * level
+
+            lines.append(f"{heading} {key}")
+            lines.append("")
+
+            lines.extend(
+                render_json_value(item, depth + 1)
+            )
+
+            lines.append("")
+
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            if isinstance(item, (dict, list)):
+                level = min(depth, 6)
+                heading = "#" * level
+
+                lines.append(
+                    f"{heading} Item {index + 1}"
+                )
+                lines.append("")
+
+                lines.extend(
+                    render_json_value(item, depth + 1)
+                )
+
+                lines.append("")
+
+            else:
+                if isinstance(item, str):
+                    nested = parse_nested_json(item)
+
+                    if nested is not None:
+                        lines.extend(
+                            render_json_value(
+                                nested,
+                                depth + 1,
+                            )
+                        )
+                    else:
+                        lines.append(f"- {item}")
+
+                else:
+                    lines.append(f"- {item}")
+
+    elif isinstance(value, str):
+        nested = parse_nested_json(value)
+
+        if nested is not None:
+            lines.extend(
+                render_json_value(nested, depth)
+            )
+        else:
+            lines.extend(value.splitlines())
+
+    else:
+        lines.append(str(value))
+
+    return lines
+
+
+def source_to_markdown(source_text):
+    record_pattern = re.compile(
+        r"^\[\d+\]\s*\|\s*"
+        r"(SYSTEM|BUYER|SELLER|CRITIC)\s*\|\s*"
+        r"(CONTEXT|MESSAGE|PROMPT|TOOL_REQUEST|"
+        r"TOOL_RESULT|FINAL_RESULT)\b"
+    )
+
+    records = []
+    current_record = []
+
+    for line in source_text.splitlines(keepends=True):
+        if record_pattern.match(line):
+            if current_record:
+                records.append(current_record)
+
+            current_record = [line]
+
+        else:
+            if current_record:
+                current_record.append(line)
+            else:
+                records.append([line])
+
+    if current_record:
+        records.append(current_record)
+
+    output = []
+    converted_count = 0
+    preserved_count = 0
+
+    for record in records:
+        if not record:
+            continue
+
+        header = record[0]
+        body = "".join(record[1:])
+
+        output.append(header.rstrip("\r\n"))
+
+        if not body.strip():
+            output.append("")
+            continue
+
+        try:
+            parsed = json.loads(body)
+
+            if not isinstance(parsed, (dict, list)):
+                raise ValueError(
+                    "Record body is not a JSON container."
+                )
+
+            output.append("")
+            output.extend(
+                render_json_value(parsed)
+            )
+
+            converted_count += 1
+
+        except (ValueError, TypeError):
+            output.extend(
+                body.rstrip("\r\n").splitlines()
+            )
+
+            preserved_count += 1
+
+        output.append("")
+        output.append("")
+
+    result = "\n".join(output).rstrip() + "\n"
+
+    return result, converted_count, preserved_count
+
+
+# ============================================================
+# PROCESS NEXT QUEUED JOB
+# ============================================================
+
+def process_next_job():
+    """
+    Claim and cook one queued debate.
+
+    Returns:
+        job_id if processed
+        None if queue is empty
+    """
+
+    job = claim_next_job()
+
+    if job is None:
+        return None
+
+    job_id = job["id"]
+
+    try:
+        cooked, converted, preserved = source_to_markdown(
+            job["raw_content"]
+        )
+
+        complete_job(
+            job_id=job_id,
+            cooked_content=cooked,
+        )
+
+        return {
+            "job_id": job_id,
+            "source_name": job["source_name"],
+            "converted_records": converted,
+            "preserved_records": preserved,
+            "cooked_characters": len(cooked),
+            "status": "COOKED",
+        }
+
+    except Exception as exc:
+        fail_job(job_id, str(exc))
+        raise
+
+# ============================================================
+# INITIALIZE DATABASE ON IMPORT
+# ============================================================
+
+init_db()
+
