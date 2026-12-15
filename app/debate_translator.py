@@ -1374,7 +1374,68 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
     )
 
 
+def translate_batch(
+    job_id: str,
+    batch: list[dict],
+    consumer_id: str,
+) -> dict:
+    """
+    Translate one batch using an independent MT5 consumer.
+    """
 
+    if not batch:
+        raise ValueError("Translation batch cannot be empty.")
+
+    prompt = build_batch_translation_prompt(batch)
+
+    response = consult_mt5(
+        inquiry={
+            "question": prompt,
+            "expected_part_ids": [
+                item["part_id"] for item in batch
+            ],
+        },
+        consumer_id=consumer_id,
+    )
+
+    if not response.get("success"):
+        raise RuntimeError(
+            f"{consumer_id} failed to translate batch."
+        )
+
+    model_key = response["model_key"]
+    answer = response["answer"]
+
+    translated_items = parse_partial_json_array(answer)
+
+    saved_count = 0
+
+    for item in translated_items:
+
+        if "id" not in item or "translation" not in item:
+            continue
+
+        part_id = int(item["id"])
+
+        translated_text = item["translation"]
+
+        if not isinstance(translated_text, str):
+            continue
+
+        save_translated_segment(
+            job_id=job_id,
+            part_id=part_id,
+            translated_text=translated_text,
+            model_key=model_key,
+        )
+
+        saved_count += 1
+
+    return {
+        "consumer_id": consumer_id,
+        "model_key": model_key,
+        "saved_count": saved_count,
+    }
 
 # ============================================================
 # INITIALIZE DATABASE ON IMPORT
