@@ -915,9 +915,10 @@ def claim_translation_job(job_id: str) -> bool:
                 status = 'TRANSLATING',
                 started_at = ?,
                 updated_at = ?,
+                finished_at = NULL,
                 error = NULL
             WHERE id = ?
-              AND status = 'COOKED'
+              AND status IN ('COOKED', 'FAILED')
             """,
             (
                 now,
@@ -1447,6 +1448,209 @@ def translate_batch(
         "model_key": model_key,
         "saved_count": saved_count,
     }
+
+
+def _translate_worker(
+    job_id: str,
+    batches: list[list[dict]],
+    consumer_id: str,
+) -> list[dict]:
+    """Process assigned batches sequentially for one bot."""
+
+    results = []
+
+    for batch in batches:
+        result = translate_batch(
+            job_id=job_id,
+            batch=batch,
+            consumer_id=consumer_id,
+        )
+        results.append(result)
+
+    return results
+
+
+def _finalize_translation_job(job_id: str) -> dict:
+    """Rebuild and save the complete translated documents."""
+
+    with get_connection() as conn:
+        document = conn.execute(
+            """
+            SELECT cooked_content
+            FROM documents
+            WHERE job_id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+        rows = conn.execute(
+            """
+            SELECT
+                sequence,
+                start_offset,
+                end_offset,
+                translated_text,
+                status
+            FROM segments
+            WHERE job_id = ?
+            ORDER BY sequence ASC
+            """,
+            (job_id,),
+        ).fetchall()
+
+    if document is None or document["cooked_content"] is None:
+        raise ValueError("Cooked document not found.")
+
+    for row in rows:
+        if (
+            row["status"] != "TRANSLATED"
+            or row["translated_text"] is None
+        ):
+            raise ValueError(
+                f"Untranslated segment remains: {row['sequence']}"
+            )
+
+    translated_content = document["cooked_content"]
+
+    # Replace segments from the end to preserve original offsets.
+    for row in reversed(rows):
+        translated_content = (
+            translated_content[:row["start_offset"]]
+            + row["translated_text"]
+            + translated_content[row["end_offset"]:]
+        )
+
+    theory_content, log_content = split_persian_documents(
+        translated_content
+    )
+
+    output_dir = BASE_DIR / "translations" / job_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    translated_path = output_dir / "translated.md"
+    theory_path = output_dir / "debate_theory.md"
+    log_path = output_dir / "room_log.md"
+
+    translated_path.write_text(
+        translated_content,
+        encoding="utf-8",
+    )
+    theory_path.write_text(
+        theory_content,
+        encoding="utf-8",
+    )
+    log_path.write_text(
+        log_content,
+        encoding="utf-8",
+    )
+
+    now = utc_now()
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE documents
+            SET
+                translated_content = ?,
+                translated_at = ?,
+                translated_path = ?,
+                theory_path = ?,
+                log_path = ?
+            WHERE job_id = ?
+            """,
+            (
+                translated_content,
+                now,
+                str(translated_path),
+                str(theory_path),
+                str(log_path),
+                job_id,
+            ),
+        )
+
+        conn.execute(
+            """
+            UPDATE jobs
+            SET
+                status = 'COMPLETED',
+                updated_at = ?,
+                finished_at = ?,
+                error = NULL
+            WHERE id = ?
+              AND status = 'TRANSLATING'
+            """,
+            (now, now, job_id),
+        )
+
+    return {
+        "job_id": job_id,
+        "status": "COMPLETED",
+        "translated_segments": len(rows),
+        "translated_path": str(translated_path),
+        "theory_path": str(theory_path),
+        "log_path": str(log_path),
+    }
+
+
+def resume_translation_job(job_id: str) -> dict:
+    """
+    Start or resume translation.
+    Already translated segments are never translated again.
+    """
+
+    if not claim_translation_job(job_id):
+        return {
+            "job_id": job_id,
+            "status": "NOT_CLAIMED",
+        }
+
+    try:
+        pending = get_pending_translation_segments(job_id)
+
+        batches = partition_segments(pending)
+
+        bot_count = 5
+
+        with ThreadPoolExecutor(
+            max_workers=bot_count
+        ) as executor:
+
+            futures = []
+
+            for index in range(bot_count):
+                bot_batches = batches[index::bot_count]
+
+                if not bot_batches:
+                    continue
+
+                consumer_id = f"bot{index + 1}"
+
+                futures.append(
+                    executor.submit(
+                        _translate_worker,
+                        job_id,
+                        bot_batches,
+                        consumer_id,
+                    )
+                )
+
+            # Retrieve every worker result.
+            # Worker exceptions reach this central handler.
+            for future in as_completed(futures):
+                future.result()
+
+        return _finalize_translation_job(job_id)
+
+    except Exception as exc:
+        fail_job(job_id, str(exc))
+
+        return {
+            "job_id": job_id,
+            "status": "FAILED",
+            "error": str(exc),
+            "resume_available": True,
+        }
+
 
 # ============================================================
 # INITIALIZE DATABASE ON IMPORT
