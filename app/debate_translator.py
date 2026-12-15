@@ -1262,8 +1262,6 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
     )
 
 
-    for future in as_completed(futures):
-        future.result()
 
 
 # ============================================================
