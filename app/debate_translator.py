@@ -857,6 +857,46 @@ def get_pending_translation_segments(job_id: str) -> list[dict]:
         for row in rows
     ]
 
+def save_translated_segment(
+    job_id: str,
+    part_id: int,
+    translated_text: str,
+    model_key: str,
+) -> None:
+    """
+    Persist one translated segment immediately.
+    """
+
+    if not translated_text or not translated_text.strip():
+        raise ValueError("Translated text cannot be empty.")
+
+    with get_connection() as conn:
+
+        result = conn.execute(
+            """
+            UPDATE segments
+            SET
+                translated_text = ?,
+                status = 'TRANSLATED',
+                model_key = ?
+            WHERE job_id = ?
+              AND sequence = ?
+            """,
+            (
+                translated_text,
+                model_key,
+                job_id,
+                part_id,
+            ),
+        )
+
+        if result.rowcount != 1:
+            raise ValueError(
+                f"Segment not found: job={job_id}, part={part_id}"
+            )
+
+
+
 def extract_translation_segments(markdown: str) -> list[dict]:
     """
     Extract ordinary paragraphs and Markdown list items.
