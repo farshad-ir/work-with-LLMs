@@ -150,6 +150,16 @@ def init_db() -> None:
                 "ALTER TABLE documents ADD COLUMN translated_path TEXT"
             )
 
+        if "theory_path" not in document_columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN theory_path TEXT"
+            )
+
+        if "log_path" not in document_columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN log_path TEXT"
+            )
+
         segment_columns = {
             row["name"]
             for row in conn.execute(
@@ -661,7 +671,134 @@ def source_to_markdown(source_text):
     return result, converted_count, preserved_count
 
 
+# ============================================================
+# SPLIT PERSIAN TRANSLATION INTO THEORY AND ROOM LOG
+# ============================================================
 
+DEBATE_RECORD_HEADER = re.compile(
+    r"^\[(?P<sequence>\d+)\]\s*\|\s*"
+    r"(?P<role>SYSTEM|BUYER|SELLER|CRITIC)\s*\|\s*"
+    r"(?P<event>[A-Z_]+)\b.*$"
+)
+
+
+def split_persian_documents(
+    translated_content: str,
+) -> tuple[str, str]:
+    """
+    Split the complete Persian translation into:
+
+        1. Debate Theory
+        2. Debate Room Log
+
+    Rules:
+
+    THEORY:
+        - Shared preamble and metadata.
+        - BUYER MESSAGE records, including their bodies.
+        - SELLER MESSAGE records, including their bodies.
+        - CRITIC FINAL_RESULT records.
+
+    LOG:
+        - Shared preamble and metadata.
+        - All operational records.
+        - BUYER/SELLER MESSAGE headers, without their bodies.
+        - CRITIC FINAL_RESULT records.
+
+    Record sequence numbers, headers and ordering are preserved.
+    """
+
+    if not isinstance(translated_content, str):
+        raise TypeError("translated_content must be a string")
+
+    if not translated_content.strip():
+        raise ValueError("translated_content cannot be empty")
+
+    lines = translated_content.splitlines(keepends=True)
+
+    preamble = []
+    records = []
+    current_record = None
+
+    for line in lines:
+
+        match = DEBATE_RECORD_HEADER.match(
+            line.rstrip("\r\n")
+        )
+
+        if match:
+
+            if current_record is not None:
+                records.append(current_record)
+
+            current_record = {
+                "header": line,
+                "body": [],
+                "role": match.group("role"),
+                "event": match.group("event"),
+                "sequence": match.group("sequence"),
+            }
+
+        elif current_record is None:
+            preamble.append(line)
+
+        else:
+            current_record["body"].append(line)
+
+    if current_record is not None:
+        records.append(current_record)
+
+    if not records:
+        raise ValueError(
+            "No debate records found in translated document."
+        )
+
+    theory = list(preamble)
+    room_log = list(preamble)
+
+    for record in records:
+
+        role = record["role"]
+        event = record["event"]
+
+        header = record["header"]
+        body = record["body"]
+
+        is_debate_message = (
+            role in ("BUYER", "SELLER")
+            and event == "MESSAGE"
+        )
+
+        is_final_result = (
+            role == "CRITIC"
+            and event == "FINAL_RESULT"
+        )
+
+        # THEORY:
+        # Keep participant messages and final conclusion.
+        if is_debate_message or is_final_result:
+            theory.append(header)
+            theory.extend(body)
+
+        # LOG:
+        # Keep every operational record.
+        # Participant message bodies are deliberately omitted.
+        if is_debate_message:
+            room_log.append(header)
+            room_log.append("\n")
+        else:
+            room_log.append(header)
+            room_log.extend(body)
+
+    theory_content = "".join(theory)
+    log_content = "".join(room_log)
+
+    if not theory_content.strip() or not log_content.strip():
+        raise RuntimeError(
+            "Document separation produced an empty document."
+        )
+
+    return theory_content, log_content
 
 # ============================================================
 # EXTRACT TRANSLATABLE PARAGRAPHS
@@ -1525,7 +1662,10 @@ def translate_job(job_id: str) -> dict:
             + translated_content[first_record.start():]
         )
 
-        # Write final file.
+        # ====================================================
+        # WRITE COMPLETE PERSIAN TRANSLATION
+        # ====================================================
+
         source_path = Path(source_name)
 
         if not source_path.is_absolute():
@@ -1535,11 +1675,21 @@ def translate_job(job_id: str) -> dict:
             source_path.stem + "_FA" + source_path.suffix
         )
 
+        theory_path = source_path.with_name(
+            source_path.stem + "_Theory_FA.md"
+        )
+
+        log_path = source_path.with_name(
+            source_path.stem + "_Log_FA.md"
+        )
+
         output_path.parent.mkdir(
             parents=True,
             exist_ok=True,
         )
 
+        # Preserve the complete translation as the canonical
+        # source for both separated documents.
         temporary_path = output_path.with_name(
             output_path.name + ".tmp"
         )
@@ -1552,6 +1702,42 @@ def translate_job(job_id: str) -> dict:
 
         temporary_path.replace(output_path)
 
+        # ====================================================
+        # SPLIT INTO TWO PERSIAN DOCUMENTS
+        # ====================================================
+
+        theory_content, log_content = split_persian_documents(
+            translated_content
+        )
+
+        # Write both documents through temporary files.
+        theory_temp = theory_path.with_name(
+            theory_path.name + ".tmp"
+        )
+
+        log_temp = log_path.with_name(
+            log_path.name + ".tmp"
+        )
+
+        theory_temp.write_text(
+            theory_content,
+            encoding="utf-8",
+            newline="",
+        )
+
+        log_temp.write_text(
+            log_content,
+            encoding="utf-8",
+            newline="",
+        )
+
+        theory_temp.replace(theory_path)
+        log_temp.replace(log_path)
+
+        # ====================================================
+        # SAVE ALL DOCUMENT PATHS IN SQLITE
+        # ====================================================
+
         now = utc_now()
 
         with get_connection() as conn:
@@ -1559,15 +1745,20 @@ def translate_job(job_id: str) -> dict:
             conn.execute(
                 """
                 UPDATE documents
-                SET translated_content = ?,
+                SET
+                    translated_content = ?,
                     translated_at = ?,
-                    translated_path = ?
+                    translated_path = ?,
+                    theory_path = ?,
+                    log_path = ?
                 WHERE job_id = ?
                 """,
                 (
                     translated_content,
                     now,
                     str(output_path),
+                    str(theory_path),
+                    str(log_path),
                     job_id,
                 ),
             )
@@ -1575,7 +1766,8 @@ def translate_job(job_id: str) -> dict:
             conn.execute(
                 """
                 UPDATE jobs
-                SET status = 'TRANSLATED',
+                SET
+                    status = 'TRANSLATED',
                     updated_at = ?,
                     finished_at = ?,
                     error = NULL
@@ -1589,6 +1781,8 @@ def translate_job(job_id: str) -> dict:
             "status": "TRANSLATED",
             "source_name": source_name,
             "output_path": str(output_path),
+            "theory_path": str(theory_path),
+            "log_path": str(log_path),
             "translated_segments": len(rows),
             "batches": batch_report,
             "models_used": used_models,
