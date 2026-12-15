@@ -1,6 +1,7 @@
 import json
 import time
 import os
+from app.gateway_logging import log_model_usage
 
 import httpx
 
@@ -52,6 +53,27 @@ def _record_result(
             error_type=error_type,
             error_message=error_message,
             consumer_id=consumer_id,
+        )
+
+                provider_name, separator, model_name = (
+            str(result["model_key"]).partition(":")
+        )
+
+        if not separator:
+            model_name = str(result["model_key"])
+            provider_name = ""
+
+        value = (
+            result["lifetime_chars"]
+            if success
+            else error_type or "MT5_ERR"
+        )
+
+        log_model_usage(
+            consumer=consumer_id,
+            model=model_name,
+            provider=provider_name,
+            value=value,
         )
 
         _gateway_log(
