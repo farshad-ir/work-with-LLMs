@@ -1262,61 +1262,6 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
     )
 
 
-worker_ids = [
-    "bot1",
-    "bot2",
-    "bot3",
-    "bot4",
-    "bot5",
-]
-
-batch_report = []
-
-for batch_number, batch in enumerate(batches, start=1):
-
-    batch_report.append({
-        "batch": batch_number,
-        "parts": len(batch),
-        "characters": sum(
-            len(item["source_text"])
-            for item in batch
-        ),
-        "words": sum(
-            count_words(item["source_text"])
-            for item in batch
-        ),
-    })
-
-
-def run_worker(worker_index, consumer_id):
-
-    for batch_index in range(
-        worker_index,
-        len(batches),
-        len(worker_ids),
-    ):
-        batch = batches[batch_index]
-        batch_number = batch_index + 1
-
-        process_batch(
-            job_id,
-            batch_number,
-            batch,
-            consumer_id,
-        )
-
-
-with ThreadPoolExecutor(max_workers=5) as executor:
-
-    futures = [
-        executor.submit(
-            run_worker,
-            index,
-            consumer_id,
-        )
-        for index, consumer_id in enumerate(worker_ids)
-    ]
-
     for future in as_completed(futures):
         future.result()
 
