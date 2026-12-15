@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from app.mt5_thinker_room import consult_mt5
+from queue import Queue, Empty
 
 # ============================================================
 # CONFIGURATION
@@ -1452,20 +1453,29 @@ def translate_batch(
 
 def _translate_worker(
     job_id: str,
-    batches: list[list[dict]],
+    first_batch: list[dict],
+    batch_queue: Queue,
     consumer_id: str,
 ) -> list[dict]:
-    """Process assigned batches sequentially for one bot."""
+    """Translate one batch at a time, pulling the next from shared queue."""
 
     results = []
+    batch = first_batch
 
-    for batch in batches:
+    while batch is not None:
+
         result = translate_batch(
             job_id=job_id,
             batch=batch,
             consumer_id=consumer_id,
         )
+
         results.append(result)
+
+        try:
+            batch = batch_queue.get_nowait()
+        except Empty:
+            batch = None
 
     return results
 
@@ -1609,7 +1619,13 @@ def resume_translation_job(job_id: str) -> dict:
 
         batches = partition_segments(pending)
 
-        bot_count = 5
+        bot_count = min(5, len(batches))
+
+        batch_queue = Queue()
+
+        # Assign the first five batches in fixed round-robin order.
+        for batch in batches[bot_count:]:
+            batch_queue.put(batch)
 
         with ThreadPoolExecutor(
             max_workers=bot_count
@@ -1618,10 +1634,6 @@ def resume_translation_job(job_id: str) -> dict:
             futures = []
 
             for index in range(bot_count):
-                bot_batches = batches[index::bot_count]
-
-                if not bot_batches:
-                    continue
 
                 consumer_id = f"bot{index + 1}"
 
@@ -1629,12 +1641,12 @@ def resume_translation_job(job_id: str) -> dict:
                     executor.submit(
                         _translate_worker,
                         job_id,
-                        bot_batches,
+                        batches[index],
+                        batch_queue,
                         consumer_id,
                     )
                 )
 
-            # Retrieve every worker result.
             # Worker exceptions reach this central handler.
             for future in as_completed(futures):
                 future.result()
@@ -1650,7 +1662,6 @@ def resume_translation_job(job_id: str) -> dict:
             "error": str(exc),
             "resume_available": True,
         }
-
 
 # ============================================================
 # INITIALIZE DATABASE ON IMPORT
