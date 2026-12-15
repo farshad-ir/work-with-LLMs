@@ -897,6 +897,37 @@ def save_translated_segment(
 
 
 
+
+def claim_translation_job(job_id: str) -> bool:
+    """
+    Atomically claim a COOKED job for translation.
+    Only one runner can claim a job.
+    """
+
+    now = utc_now()
+
+    with get_connection() as conn:
+
+        result = conn.execute(
+            """
+            UPDATE jobs
+            SET
+                status = 'TRANSLATING',
+                started_at = ?,
+                updated_at = ?,
+                error = NULL
+            WHERE id = ?
+              AND status = 'COOKED'
+            """,
+            (
+                now,
+                now,
+                job_id,
+            ),
+        )
+
+        return result.rowcount == 1
+        
 def extract_translation_segments(markdown: str) -> list[dict]:
     """
     Extract ordinary paragraphs and Markdown list items.
