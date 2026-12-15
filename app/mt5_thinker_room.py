@@ -1,6 +1,7 @@
 import json
 import time
 import os
+import threading
 from app.gateway_logging import log_model_usage
 
 import httpx
@@ -10,6 +11,7 @@ from app.model_rotation import (
     select_next_model,
     record_request_result,
 )
+_BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
 GATEWAY_LOG_ENABLED = os.getenv(
     "GATEWAY_LOG_ENABLED", "false"
@@ -115,9 +117,19 @@ def consult_mt5(
 
     input_chars = len(prompt)
 
+    
     while True:
 
-        selected_model = select_next_model(consumer_id)
+        if consumer_id.startswith("bot"):
+            with _BOT_MODEL_SELECTION_LOCK:
+                selected_model = select_next_model(consumer_id)
+
+                if selected_model is not None:
+                    # Allow the committed assignment to settle
+                    # before the next bot requests a model.
+                    time.sleep(1)
+        else:
+            selected_model = select_next_model(consumer_id)
 
         if selected_model is None:
             time.sleep(1)
