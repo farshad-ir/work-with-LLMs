@@ -1261,563 +1261,64 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
         )
     )
 
-def process_batch(batch_number, batch, consumer_id):
 
-    from app.mt5_thinker_room import consult_mt5
+worker_ids = [
+    "bot1",
+    "bot2",
+    "bot3",
+    "bot4",
+    "bot5",
+]
 
-    with get_connection() as conn:
+batch_report = []
 
-        job = conn.execute(
-            """
-            SELECT
-                jobs.id,
-                jobs.source_name,
-                jobs.status,
-                documents.cooked_content
-            FROM jobs
-            JOIN documents ON documents.job_id = jobs.id
-            WHERE jobs.id = ?
-            """,
-            (job_id,),
-        ).fetchone()
+for batch_number, batch in enumerate(batches, start=1):
 
-        if job is None:
-            raise ValueError(f"Unknown job: {job_id}")
+    batch_report.append({
+        "batch": batch_number,
+        "parts": len(batch),
+        "characters": sum(
+            len(item["source_text"])
+            for item in batch
+        ),
+        "words": sum(
+            count_words(item["source_text"])
+            for item in batch
+        ),
+    })
 
-        if job["status"] not in (
-            "COOKED",
-            "TRANSLATING",
-            "FAILED",
-        ):
-            raise ValueError(
-                f"Invalid job status: {job['status']}"
-            )
 
-        cooked_content = job["cooked_content"]
-        source_name = job["source_name"]
+def run_worker(worker_index, consumer_id):
 
-        if not cooked_content:
-            raise ValueError("Cooked document is empty.")
+    for batch_index in range(
+        worker_index,
+        len(batches),
+        len(worker_ids),
+    ):
+        batch = batches[batch_index]
+        batch_number = batch_index + 1
 
-        # Reset only unfinished requests.
-        # Already translated parts remain untouched.
-        conn.execute(
-            """
-            UPDATE segments
-            SET status = 'PENDING'
-            WHERE job_id = ?
-              AND status = 'PROCESSING'
-            """,
-            (job_id,),
+        process_batch(
+            job_id,
+            batch_number,
+            batch,
+            consumer_id,
         )
 
-        conn.execute(
-            """
-            UPDATE jobs
-            SET status = 'TRANSLATING',
-                updated_at = ?,
-                error = NULL
-            WHERE id = ?
-            """,
-            (utc_now(), job_id),
+
+with ThreadPoolExecutor(max_workers=5) as executor:
+
+    futures = [
+        executor.submit(
+            run_worker,
+            index,
+            consumer_id,
         )
-
-        all_segments = [
-            dict(row)
-            for row in conn.execute(
-                """
-                SELECT sequence, start_offset, end_offset,
-                       source_text, status
-                FROM segments
-                WHERE job_id = ?
-                ORDER BY sequence
-                """,
-                (job_id,),
-            ).fetchall()
-        ]
-
-    batches = partition_segments(all_segments)
-
-    if not batches:
-        raise RuntimeError("No translation segments found.")
-
-    batch_report = []
-
-    try:
-
-        for batch_number, batch in enumerate(batches, start=1):
-
-            first_sequence = batch[0]["sequence"]
-            last_sequence = batch[-1]["sequence"]
-
-            batch_chars = sum(
-                len(item["source_text"])
-                for item in batch
-            )
-            
-            batch_words = sum(
-                count_words(item["source_text"])
-                for item in batch
-            )
-
-            batch_report.append({
-                "batch": batch_number,
-                "parts": len(batch),
-                "characters": batch_chars,
-                "words": batch_words,
-            })
-
-            print(
-                f"[TRANSLATION] Batch {batch_number}/{len(batches)} "
-                f"| Parts: {len(batch)} "
-                f"| Characters: {batch_chars} "
-                f"| Words: {batch_words}"
-            )
-
-
-            # Keep the conversation and recovery counter for the
-            # entire batch, not for each iteration of the while loop.
-            conversation = []
-            MAX_RECOVERY_ATTEMPTS = 5
-            recovery_attempt = 0
-
-            while True:
-
-                with get_connection() as conn:
-
-                    pending_rows = conn.execute(
-                        """
-                        SELECT sequence, source_text
-                        FROM segments
-                        WHERE job_id = ?
-                          AND sequence BETWEEN ? AND ?
-                          AND status != 'TRANSLATED'
-                        ORDER BY sequence
-                        """,
-                        (
-                            job_id,
-                            first_sequence,
-                            last_sequence,
-                        ),
-                    ).fetchall()
-
-                    if not pending_rows:
-                        break
-
-                    pending_items = [
-                        {
-                            "part_id": int(row["sequence"]) + 1,
-                            "sequence": int(row["sequence"]),
-                            "source_text": row["source_text"],
-                        }
-                        for row in pending_rows
-                    ]
-
-                    conn.execute(
-                        """
-                        UPDATE segments
-                        SET status = 'PROCESSING'
-                        WHERE job_id = ?
-                          AND sequence BETWEEN ? AND ?
-                          AND status != 'TRANSLATED'
-                        """,
-                        (
-                            job_id,
-                            first_sequence,
-                            last_sequence,
-                        ),
-                    )
-
-                # Every request includes the current remaining items.
-                current_prompt = build_batch_translation_prompt(
-                    pending_items
-                )
-
-                conversation.append({
-                    "role": "user",
-                    "content": current_prompt,
-                })
-
-                # consult_mt5 currently sends only inquiry["question"].
-                # Therefore serialize the complete conversation into
-                # that question to preserve context across recovery calls.
-                history_prompt = "\n\n".join(
-                    (
-                        "USER:\n" if message["role"] == "user"
-                        else "ASSISTANT:\n"
-                    ) + message["content"]
-                    for message in conversation
-                )
-
-                result = consult_mt5(
-                    {
-                        "question": history_prompt,
-                        "expected_part_ids": [
-                            item["part_id"]
-                            for item in pending_items
-                        ],
-                    },
-                    consumer_id=consumer_id,
-                )
-
-                if not isinstance(result, dict):
-                    raise RuntimeError("Invalid Gateway result.")
-
-                if not result.get("success"):
-                    raise RuntimeError(
-                        f"Gateway failed in batch {batch_number}"
-                    )
-
-                answer = result.get("answer")
-                model_key = result.get("model_key")
-
-                if not isinstance(answer, str) or not model_key:
-                    raise RuntimeError(
-                        "Invalid translation answer or missing model_key."
-                    )
-
-                print(
-                    f"[TRANSLATION DEBUG] "
-                    f"Batch: {batch_number} | "
-                    f"Answer chars: {len(answer)} | "
-                    f"Finish: {result.get('finish_reason')} | "
-                    f"Usage: {result.get('usage')} | "
-                    f"Preview: {answer[:500]!r}"
-                )
-
-                conversation.append({
-                    "role": "assistant",
-                    "content": answer if answer.strip()
-                    else "[Empty response]",
-                })
-
-                parsed_items = parse_partial_json_array(answer)
-
-                requested_ids = {
-                    item["part_id"]
-                    for item in pending_items
-                }
-
-                saved_ids = set()
-                save_rows = []
-
-                for item in parsed_items:
-
-                    try:
-                        part_id = int(item.get("id"))
-                    except (TypeError, ValueError):
-                        continue
-
-                    if (
-                        part_id not in requested_ids
-                        or part_id in saved_ids
-                    ):
-                        continue
-
-                    translated_text = item.get("translation")
-
-                    if not isinstance(translated_text, str):
-                        translated_text = item.get("text")
-
-                    if not isinstance(translated_text, str):
-                        continue
-
-                    translated_text = translated_text.strip()
-
-                    if not translated_text:
-                        continue
-
-                    saved_ids.add(part_id)
-
-                    save_rows.append((
-                        translated_text,
-                        str(model_key),
-                        job_id,
-                        part_id - 1,
-                    ))
-
-                # Recovery belongs OUTSIDE the item-processing loop.
-                # An empty or wholly invalid response triggers dialogue.
-                if not save_rows:
-
-                    if recovery_attempt >= MAX_RECOVERY_ATTEMPTS:
-                        raise RuntimeError(
-                            f"Batch {batch_number}: recovery failed after "
-                            f"{MAX_RECOVERY_ATTEMPTS} attempts. "
-                            f"Last answer chars={len(answer)}"
-                        )
-
-                    recovery_attempt += 1
-
-                    print(
-                        f"[TRANSLATION RECOVERY] "
-                        f"Batch {batch_number} | "
-                        f"Attempt {recovery_attempt}/"
-                        f"{MAX_RECOVERY_ATTEMPTS} | "
-                        f"Answer chars: {len(answer)}"
-                    )
-
-                    conversation.append({
-                        "role": "user",
-                        "content": (
-                            "Your previous response was empty or did not "
-                            "contain any valid translation objects.\n"
-                            "Please briefly explain why you could not "
-                            "provide a valid answer, then correct the problem.\n"
-                            "Translate the requested items again.\n"
-                            "Return ONLY a valid JSON array in this format:\n"
-                            '[{"id": 1, "translation": "Persian text"}]\n'
-                            "Preserve every original ID. Do not omit any item. "
-                            "The original request and input items are included "
-                            "in the conversation above."
-                        ),
-                    })
-
-                    continue
-
-                # Save every valid translation immediately.
-                with get_connection() as conn:
-
-                    conn.executemany(
-                        """
-                        UPDATE segments
-                        SET translated_text = ?,
-                            model_key = ?,
-                            status = 'TRANSLATED'
-                        WHERE job_id = ?
-                          AND sequence = ?
-                        """,
-                        save_rows,
-                    )
-
-                for part_id in sorted(saved_ids):
-                    print(
-                        f"[TRANSLATION] Part {part_id} completed "
-                        f"| Model: {model_key}"
-                    )
-
-                remaining = len(pending_items) - len(saved_ids)
-
-                if remaining:
-                    print(
-                        f"[TRANSLATION] Batch {batch_number}: "
-                        f"{remaining} parts remain."
-                    )
-
-
-        # Reconstruct the document.
-        with get_connection() as conn:
-
-            rows = conn.execute(
-                """
-                SELECT *
-                FROM segments
-                WHERE job_id = ?
-                ORDER BY sequence
-                """,
-                (job_id,),
-            ).fetchall()
-
-        translated_content = cooked_content
-
-        for segment in reversed(rows):
-
-            if segment["status"] != "TRANSLATED":
-                raise RuntimeError(
-                    f"Part {segment['sequence'] + 1} is incomplete."
-                )
-
-            translated_content = (
-                translated_content[:segment["start_offset"]]
-                + segment["translated_text"]
-                + translated_content[segment["end_offset"]:]
-            )
-
-        # Collect unique models.
-        used_models = []
-        seen_models = set()
-
-        for segment in rows:
-
-            model_key = segment["model_key"]
-
-            if model_key and model_key not in seen_models:
-                seen_models.add(model_key)
-                used_models.append(model_key)
-
-        first_record = re.search(
-            r"(?m)^\[\d+\]\s*\|",
-            translated_content,
-        )
-
-        if first_record is None:
-            raise RuntimeError("First debate record not found.")
-
-        model_section = (
-            "## Persian Translation Models\n\n"
-            + "\n".join(
-                f"- `{model}`"
-                for model in used_models
-            )
-            + "\n\n"
-        )
-
-        translated_content = (
-            translated_content[:first_record.start()]
-            + model_section
-            + translated_content[first_record.start():]
-        )
-
-        # ====================================================
-        # WRITE COMPLETE PERSIAN TRANSLATION
-        # ====================================================
-
-        source_path = Path(source_name)
-
-        if not source_path.is_absolute():
-            source_path = BASE_DIR.parent / source_path
-
-        output_path = source_path.with_name(
-            source_path.stem + "_FA" + source_path.suffix
-        )
-
-        theory_path = source_path.with_name(
-            source_path.stem + "_Theory_FA.md"
-        )
-
-        log_path = source_path.with_name(
-            source_path.stem + "_Log_FA.md"
-        )
-
-        output_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-        # Preserve the complete translation as the canonical
-        # source for both separated documents.
-        temporary_path = output_path.with_name(
-            output_path.name + ".tmp"
-        )
-
-        temporary_path.write_text(
-            translated_content,
-            encoding="utf-8",
-            newline="",
-        )
-
-        temporary_path.replace(output_path)
-
-        # ====================================================
-        # SPLIT INTO TWO PERSIAN DOCUMENTS
-        # ====================================================
-
-        theory_content, log_content = split_persian_documents(
-            translated_content
-        )
-
-        # Write both documents through temporary files.
-        theory_temp = theory_path.with_name(
-            theory_path.name + ".tmp"
-        )
-
-        log_temp = log_path.with_name(
-            log_path.name + ".tmp"
-        )
-
-        theory_temp.write_text(
-            theory_content,
-            encoding="utf-8",
-            newline="",
-        )
-
-        log_temp.write_text(
-            log_content,
-            encoding="utf-8",
-            newline="",
-        )
-
-        theory_temp.replace(theory_path)
-        log_temp.replace(log_path)
-
-        # ====================================================
-        # SAVE ALL DOCUMENT PATHS IN SQLITE
-        # ====================================================
-
-        now = utc_now()
-
-        with get_connection() as conn:
-
-            conn.execute(
-                """
-                UPDATE documents
-                SET
-                    translated_content = ?,
-                    translated_at = ?,
-                    translated_path = ?,
-                    theory_path = ?,
-                    log_path = ?
-                WHERE job_id = ?
-                """,
-                (
-                    translated_content,
-                    now,
-                    str(output_path),
-                    str(theory_path),
-                    str(log_path),
-                    job_id,
-                ),
-            )
-
-            conn.execute(
-                """
-                UPDATE jobs
-                SET
-                    status = 'TRANSLATED',
-                    updated_at = ?,
-                    finished_at = ?,
-                    error = NULL
-                WHERE id = ?
-                """,
-                (now, now, job_id),
-            )
-
-        return {
-            "job_id": job_id,
-            "status": "TRANSLATED",
-            "source_name": source_name,
-            "output_path": str(output_path),
-            "theory_path": str(theory_path),
-            "log_path": str(log_path),
-            "translated_segments": len(rows),
-            "batches": batch_report,
-            "models_used": used_models,
-        }
-
-    except Exception as exc:
-
-        with get_connection() as conn:
-
-            conn.execute(
-                """
-                UPDATE jobs
-                SET status = 'FAILED',
-                    error = ?,
-                    updated_at = ?,
-                    finished_at = ?
-                WHERE id = ?
-                  AND status = 'TRANSLATING'
-                """,
-                (
-                    str(exc),
-                    utc_now(),
-                    utc_now(),
-                    job_id,
-                ),
-            )
-
-        raise
-
+        for index, consumer_id in enumerate(worker_ids)
+    ]
+
+    for future in as_completed(futures):
+        future.result()
 
 
 # ============================================================
