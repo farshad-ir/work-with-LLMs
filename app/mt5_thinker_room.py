@@ -39,6 +39,7 @@ def _record_result(
     output_chars: int = 0,
     error_type: str | None = None,
     error_message: str | None = None,
+    consumer_id: str = "mt5",
 ) -> None:
 
     try:
@@ -50,7 +51,7 @@ def _record_result(
             ends_model_test=not success,
             error_type=error_type,
             error_message=error_message,
-            consumer_id="mt5",
+            consumer_id=consumer_id,
         )
 
         _gateway_log(
@@ -70,6 +71,7 @@ def _record_result(
 def consult_mt5(
     inquiry: dict,
     select_result: dict | None = None,
+    consumer_id: str = "mt5",
 ) -> dict:
 
     question = inquiry["question"].strip()
@@ -93,7 +95,7 @@ def consult_mt5(
 
     while True:
 
-        selected_model = select_next_model("mt5")
+        selected_model = select_next_model(consumer_id)
 
         if selected_model is None:
             time.sleep(1)
@@ -304,6 +306,7 @@ def consult_mt5(
                 input_chars=input_chars,
                 success=True,
                 output_chars=output_chars,
+                consumer_id=consumer_id,
             )
 
             return {
@@ -329,6 +332,7 @@ def consult_mt5(
                     success=False,
                     error_type="mt5_provider_error",
                     error_message=str(exc)[:500],
+                    consumer_id=consumer_id,
                 )
                 
             except Exception as record_exc:
