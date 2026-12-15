@@ -946,28 +946,53 @@ def get_mt5_response(client_id, request_id):
         if row is None:
             raise ValueError("Request not found.")
 
-        # تحویل یک‌باره گزارش Orchestrator
-        # وضعیت داخلی ORCHESTRATOR_REPORT حفظ می‌شود.
+
+        # تحویل گزارش Orchestrator و سپس آماده‌سازی پاسخ نهایی FAILED
         if (
             row["status"] == "ORCHESTRATOR_REPORT"
             and row["response_json"]
         ):
             report = json.loads(row["response_json"])
 
+            # گزارش اولیه برای تحویل به MT5
+            # پاسخ نهایی با شناسه مستقل ساخته می‌شود.
+            final_response = dict(report)
+            final_response["status"] = "FAILED"
+            final_response["response_id"] = secrets.token_hex(16)
+            final_response["created_at"] = _now()
+
+            final_response_json = json.dumps(
+                final_response,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+
             conn.execute(
                 """
                 UPDATE mt5_delivery_requests
-                SET response_id = NULL,
-                    response_json = NULL
+                SET status = 'FAILED',
+                    response_id = ?,
+                    response_json = ?
                 WHERE client_id = ?
                   AND request_id = ?
                   AND status = 'ORCHESTRATOR_REPORT'
                 """,
-                (client_id, request_id),
+                (
+                    final_response["response_id"],
+                    final_response_json,
+                    client_id,
+                    request_id,
+                ),
             )
 
             conn.commit()
+
+            # این بار گزارش اولیه تحویل می‌شود.
+            # در پول بعدی، پاسخ نهایی FAILED تحویل خواهد شد.
             return report
+
 
         # پاسخ نهایی ذخیره‌شده
         if row["response_json"]:
