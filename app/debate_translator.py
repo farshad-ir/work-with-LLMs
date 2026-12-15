@@ -1619,6 +1619,9 @@ def resume_translation_job(job_id: str) -> dict:
 
         batches = partition_segments(pending)
 
+        if not batches:
+            return _finalize_translation_job(job_id)
+
         bot_count = min(5, len(batches))
 
         batch_queue = Queue()
