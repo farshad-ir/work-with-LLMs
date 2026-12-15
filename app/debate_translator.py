@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from app.mt5_thinker_room import consult_mt5
 
 # ============================================================
 # CONFIGURATION
