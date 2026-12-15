@@ -23,7 +23,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ============================================================
 # CONFIGURATION
@@ -1261,8 +1261,7 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
         )
     )
 
-
-def translate_job(job_id: str) -> dict:
+def process_batch(batch_number, batch, consumer_id):
 
     from app.mt5_thinker_room import consult_mt5
 
@@ -1450,13 +1449,16 @@ def translate_job(job_id: str) -> dict:
                     for message in conversation
                 )
 
-                result = consult_mt5({
-                    "question": history_prompt,
-                    "expected_part_ids": [
-                        item["part_id"]
-                        for item in pending_items
-                    ],
-                })
+                result = consult_mt5(
+                    {
+                        "question": history_prompt,
+                        "expected_part_ids": [
+                            item["part_id"]
+                            for item in pending_items
+                        ],
+                    },
+                    consumer_id=consumer_id,
+                )
 
                 if not isinstance(result, dict):
                     raise RuntimeError("Invalid Gateway result.")
