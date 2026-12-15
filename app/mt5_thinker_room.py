@@ -55,7 +55,7 @@ def _record_result(
             consumer_id=consumer_id,
         )
 
-                provider_name, separator, model_name = (
+        provider_name, separator, model_name = (
             str(result["model_key"]).partition(":")
         )
 
