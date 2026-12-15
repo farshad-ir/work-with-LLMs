@@ -816,6 +816,46 @@ def count_words(text: str) -> int:
         flags=re.UNICODE,
     ))
 
+def get_pending_translation_segments(job_id: str) -> list[dict]:
+    """
+    Retrieve untranslated segments for a job.
+
+    The database sequence is the stable part_id.
+    Already translated segments are never returned.
+    """
+
+    with get_connection() as conn:
+
+        rows = conn.execute(
+            """
+            SELECT
+                sequence,
+                start_offset,
+                end_offset,
+                source_text,
+                translated_text,
+                status
+            FROM segments
+            WHERE job_id = ?
+              AND (
+                    status != 'TRANSLATED'
+                    OR translated_text IS NULL
+              )
+            ORDER BY sequence ASC
+            """,
+            (job_id,),
+        ).fetchall()
+
+    return [
+        {
+            "part_id": row["sequence"],
+            "start_offset": row["start_offset"],
+            "end_offset": row["end_offset"],
+            "source_text": row["source_text"],
+            "word_count": count_words(row["source_text"]),
+        }
+        for row in rows
+    ]
 
 def extract_translation_segments(markdown: str) -> list[dict]:
     """
