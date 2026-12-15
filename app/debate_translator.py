@@ -1405,17 +1405,28 @@ def translate_batch(
 
     model_key = response["model_key"]
     answer = response["answer"]
-
+    
     translated_items = parse_partial_json_array(answer)
-
+    
+    requested_ids = {
+        int(item["part_id"])
+        for item in batch
+    }
+    
     saved_count = 0
-
+    
     for item in translated_items:
-
+    
         if "id" not in item or "translation" not in item:
             continue
-
-        part_id = int(item["id"])
+    
+        try:
+            part_id = int(item["id"])
+        except (TypeError, ValueError):
+            continue
+    
+        if part_id not in requested_ids:
+            continue
 
         translated_text = item["translation"]
 
