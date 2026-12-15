@@ -1452,6 +1452,10 @@ def translate_job(job_id: str) -> dict:
 
                 result = consult_mt5({
                     "question": history_prompt,
+                    "expected_part_ids": [
+                        item["part_id"]
+                        for item in pending_items
+                    ],
                 })
 
                 if not isinstance(result, dict):
