@@ -761,7 +761,7 @@ def record_request_result(
         "finished": state.get("finished", False),
     }
 
-
+@_rotation_locked
 def get_rotation_status() -> dict[str, Any]:
     catalog = _load_catalog()
     state = _load_state()
@@ -840,7 +840,7 @@ def get_rotation_status() -> dict[str, Any]:
         "confirmed_turn_char_limit": CONFIRMED_MODEL_CHAR_LIMIT,
     }
 
-
+@_rotation_locked
 def set_test_input_char_limit(limit: int) -> dict[str, Any]:
     """Set the ordinary per-model successful-input character limit."""
     limit = int(limit)
