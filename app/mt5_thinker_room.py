@@ -174,50 +174,127 @@ def consult_mt5(
                 "stream": False,
             }
 
-            response = httpx.post(
-                f"{base_url}/chat/completions",
-                json=request_body,
-                headers=headers,
-                timeout=httpx.Timeout(
-                    180.0,
-                    connect=15.0,
-                ),
+            expected_part_ids = inquiry.get("expected_part_ids")
+
+            requested_ids = (
+                {int(part_id) for part_id in expected_part_ids}
+                if expected_part_ids is not None
+                else None
             )
 
-            if response.status_code >= 400:
-                raise RuntimeError(
-                    f"Provider HTTP {response.status_code}: "
-                    f"{response.text[:500]}"
+            response_attempts = (
+                2 if requested_ids is not None else 1
+            )
+
+            for response_attempt in range(response_attempts):
+
+                response = httpx.post(
+                    f"{base_url}/chat/completions",
+                    json=request_body,
+                    headers=headers,
+                    timeout=httpx.Timeout(
+                        180.0,
+                        connect=15.0,
+                    ),
                 )
 
-            provider_payload = response.json()
+                if response.status_code >= 400:
+                    raise RuntimeError(
+                        f"Provider HTTP {response.status_code}: "
+                        f"{response.text[:500]}"
+                    )
 
-            choices = provider_payload.get("choices")
+                provider_payload = response.json()
 
-            if (
-                not isinstance(choices, list)
-                or not choices
-                or not isinstance(choices[0], dict)
-            ):
-                raise ValueError(
-                    "Invalid Chat Completions response."
-                )
+                choices = provider_payload.get("choices")
 
-            message = choices[0].get("message")
+                if (
+                    not isinstance(choices, list)
+                    or not choices
+                    or not isinstance(choices[0], dict)
+                ):
+                    raise ValueError(
+                        "Invalid Chat Completions response."
+                    )
 
-            if not isinstance(message, dict):
-                raise ValueError(
-                    "Provider response has no message."
-                )
+                message = choices[0].get("message")
 
-            answer = message.get("content")
+                if not isinstance(message, dict):
+                    raise ValueError(
+                        "Provider response has no message."
+                    )
 
-            if not isinstance(answer, str):
-                raise ValueError(
-                    "Provider response content is not text."
-                )
+                answer = message.get("content")
+
+                if not isinstance(answer, str):
+                    raise ValueError(
+                        "Provider response content is not text."
+                    )
+
+                if requested_ids is not None:
+
+                    try:
+                        parsed_answer = json.loads(answer)
+                    except (ValueError, TypeError):
+                        raise ValueError(
+                            "MT5_INVALID_TRANSLATION_JSON: "
+                            "Response is not valid JSON."
+                        )
+
+                    if not isinstance(parsed_answer, list):
+                        raise ValueError(
+                            "MT5_INVALID_TRANSLATION_FORMAT: "
+                            "Response must be a JSON array."
+                        )
+
+                    returned_ids = []
+                    has_id = False
+
+                    for item in parsed_answer:
+
+                        if (
+                            isinstance(item, dict)
+                            and "id" in item
+                        ):
+                            has_id = True
+
+                            try:
+                                part_id = int(item["id"])
+                            except (TypeError, ValueError):
+                                continue
+
+                            returned_ids.append(part_id)
+
+                    if not has_id:
+                        raise ValueError(
+                            "MT5_MISSING_PART_IDS: "
+                            "Response contains no part IDs."
+                        )
+
+                    if not any(
+                        part_id in requested_ids
+                        for part_id in returned_ids
+                    ):
+
+                        if response_attempt == 0:
+                            _gateway_log(
+                                "[ROTATION] "
+                                f"model={model_key} "
+                                "returned unrelated part IDs; "
+                                "retrying same request on same model."
+                            )
+                            continue
+
+                        raise ValueError(
+                            "MT5_PART_IDS_MISMATCH: "
+                            f"Expected={sorted(requested_ids)}, "
+                            f"Received={returned_ids}"
+                        )
+
+                    break
 
             output_chars = len(answer)
+
 
             finish_reason = choices[0].get("finish_reason")
             usage = provider_payload.get("usage")
