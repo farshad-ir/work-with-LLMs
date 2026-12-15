@@ -4,7 +4,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
+from functools import wraps
+from threading import RLock
 from app.config import load_config
 
 
@@ -28,10 +29,21 @@ ROTATION_GROUP_ORDER = [
     "confirmed_models",
 ]
 
-DEFAULT_TEST_INPUT_CHAR_LIMIT = 1_750_000
-CONFIRMED_MODEL_ENTRY_CHARS = 1_000
-CONFIRMED_MODEL_CHAR_LIMIT = 1_750_000
+DEFAULT_TEST_INPUT_CHAR_LIMIT = 5_750_000
+CONFIRMED_MODEL_ENTRY_CHARS = 2_000
+CONFIRMED_MODEL_CHAR_LIMIT = 5_750_000
 
+
+_ROTATION_LOCK = RLock()
+
+
+def _rotation_locked(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with _ROTATION_LOCK:
+            return func(*args, **kwargs)
+
+    return wrapper
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -457,7 +469,7 @@ def _select_ordinary_model(
     return None
 
 
-
+@_rotation_locked
 def select_next_model(consumer_id: str) -> dict[str, Any] | None:
     """
     Select the next model according to dynamic rotation order.
@@ -646,7 +658,7 @@ def select_next_model(consumer_id: str) -> dict[str, Any] | None:
     
     return None
 
-
+@_rotation_locked
 def record_request_result(
     model_key: str,
     input_chars: int,
