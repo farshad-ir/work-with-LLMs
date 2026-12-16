@@ -1077,7 +1077,8 @@ bool ReadGlossaryFile(
 
    int handle = FileOpen(
       filePath,
-      FILE_READ | FILE_TXT | FILE_COMMON | FILE_UNICODE
+      FILE_READ | FILE_TXT | FILE_COMMON | FILE_UNICODE,
+      '\n'
    );
 
    if(handle == INVALID_HANDLE)
@@ -1127,6 +1128,170 @@ string GlossaryCleanLine(string value)
 }
 
 
+
+
+
+
+
+string GlossaryEscapeJSON(const string value)
+{
+   string escaped = "";
+
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      ushort ch = (ushort)StringGetCharacter(value, i);
+
+      if(ch == 34)          // "
+         escaped += "\\\"";
+      else if(ch == 92)     // backslash
+         escaped += "\\\\";
+      else if(ch == 8)
+         escaped += "\\b";
+      else if(ch == 9)
+         escaped += "\\t";
+      else if(ch == 10)
+         escaped += "\\n";
+      else if(ch == 12)
+         escaped += "\\f";
+      else if(ch == 13)
+         escaped += "\\r";
+      else if(ch < 32)
+         escaped += "\\u" + StringFormat("%04X", ch);
+      else
+         escaped += ShortToString(ch);
+   }
+
+   return escaped;
+}
+
+
+
+bool AnalyzeGlossaryContent(
+   const string content,
+   string &recordsJSON
+)
+{
+   recordsJSON = "";
+
+   string lines[];
+
+   ushort separator = 10;
+
+   int lineCount = StringSplit(
+      content,
+      separator,
+      lines
+   );
+
+   if(lineCount <= 0)
+   {
+      Print("[GLOSSARY] File is empty.");
+      return false;
+   }
+
+   string records = "";
+   int recordCount = 0;
+   int i = 0;
+
+   while(i < lineCount)
+   {
+      string source_term = GlossaryCleanLine(lines[i]);
+
+      // رد شدن از خطوط خالی بین مدخل‌ها
+      if(source_term == "")
+      {
+         i++;
+         continue;
+      }
+
+      // هر مدخل باید حداقل دو خط داشته باشد
+      if(i + 1 >= lineCount)
+      {
+         Print("[GLOSSARY] Missing Persian term at line ", i + 1);
+         return false;
+      }
+
+      string persian_term = GlossaryCleanLine(lines[i + 1]);
+
+      if(persian_term == "")
+      {
+         Print("[GLOSSARY] Empty Persian term at line ", i + 2);
+         return false;
+      }
+
+      i += 2;
+
+      string description = "";
+
+      // خط بعدی اگر خالی نباشد، توضیحات است
+      if(i < lineCount)
+      {
+         string nextLine = GlossaryCleanLine(lines[i]);
+
+         if(nextLine != "")
+         {
+            description = nextLine;
+            i++;
+         }
+      }
+
+      // بعد از هر مدخل باید خط خالی وجود داشته باشد
+      if(i < lineCount)
+      {
+         string separatorLine = GlossaryCleanLine(lines[i]);
+
+         if(separatorLine != "")
+         {
+            Print(
+               "[GLOSSARY] Missing blank separator after entry: ",
+               source_term
+            );
+
+            return false;
+         }
+
+         i++;
+      }
+
+      if(recordCount > 0)
+         records += ",";
+
+      records += "{";
+      records += "\"source_term\":\"";
+      records += GlossaryEscapeJSON(source_term);
+      records += "\",";
+
+      records += "\"persian_term\":\"";
+      records += GlossaryEscapeJSON(persian_term);
+      records += "\",";
+
+      records += "\"description\":\"";
+      records += GlossaryEscapeJSON(description);
+      records += "\"";
+
+      records += "}";
+
+      recordCount++;
+   }
+
+   if(recordCount == 0)
+   {
+      Print("[GLOSSARY] No valid entries found.");
+      return false;
+   }
+
+   recordsJSON = "[" + records + "]";
+
+   Print(
+      "[GLOSSARY] Analysis completed. Records=",
+      recordCount
+   );
+
+   return true;
+}
+
+
+
 bool AppendGlossaryEntries(
    CJAVal* entries,
    const string filePath
@@ -1173,7 +1338,8 @@ bool AppendGlossaryEntries(
    // باز کردن فایل برای خواندن و نوشتن
    int handle = FileOpen(
       filePath,
-      FILE_READ | FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
+      FILE_READ | FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE,
+      '\n'
    );
 
    if(handle == INVALID_HANDLE)
