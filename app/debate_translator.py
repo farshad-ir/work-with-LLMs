@@ -684,6 +684,7 @@ DEBATE_RECORD_HEADER = re.compile(
 )
 
 
+
 def split_persian_documents(
     translated_content: str,
 ) -> tuple[str, str]:
@@ -693,21 +694,19 @@ def split_persian_documents(
         1. Debate Theory
         2. Debate Room Log
 
-    Rules:
-
     THEORY:
         - Shared preamble and metadata.
-        - BUYER MESSAGE records, including their bodies.
-        - SELLER MESSAGE records, including their bodies.
-        - CRITIC FINAL_RESULT records.
+        - BUYER and SELLER MESSAGE records.
+        - All distinct critic text sections from next_role=NONE
+          through the end of the document.
 
     LOG:
         - Shared preamble and metadata.
         - All operational records.
         - BUYER/SELLER MESSAGE headers, without their bodies.
-        - CRITIC FINAL_RESULT records.
 
-    Record sequence numbers, headers and ordering are preserved.
+    Duplicate paragraph content is included only once.
+    Repeated headings are allowed when their paragraph text differs.
     """
 
     if not isinstance(translated_content, str):
@@ -758,6 +757,133 @@ def split_persian_documents(
     theory = list(preamble)
     room_log = list(preamble)
 
+    # --------------------------------------------------------
+    # CRITIC FINAL SECTIONS
+    # --------------------------------------------------------
+
+    finish_started = False
+    finish_sections = []
+
+    # Store normalized paragraph CONTENT, not headings.
+    seen_paragraphs = set()
+
+    def add_theory_section(
+        title: str,
+        paragraph: str,
+        prominent: bool = False,
+    ) -> None:
+
+        paragraph = str(paragraph).strip()
+
+        if not paragraph:
+            return
+
+        normalized = re.sub(
+            r"\s+",
+            " ",
+            paragraph,
+        ).strip().casefold()
+
+        # Only duplicate paragraph content is removed.
+        # Heading names are never used as deduplication keys.
+        if normalized in seen_paragraphs:
+            return
+
+        seen_paragraphs.add(normalized)
+
+        if prominent:
+            heading = "# جمع‌بندی نهایی"
+        else:
+            heading = f"## {title}"
+
+        finish_sections.append(
+            f"{heading}\n\n{paragraph}\n\n"
+        )
+
+    def add_final_result(value: str) -> None:
+
+        value = str(value).strip()
+
+        if not value:
+            return
+
+        pattern = re.compile(
+            r"(?m)^\s*"
+            r"(CONCLUSION|REMAINING UNCERTAINTY)"
+            r"\s*:\s*"
+        )
+
+        matches = list(pattern.finditer(value))
+
+        if not matches:
+            add_theory_section(
+                "جمع‌بندی نهایی",
+                value,
+                prominent=True,
+            )
+            return
+
+        for index, match in enumerate(matches):
+
+            label = match.group(1).strip()
+
+            start = match.end()
+
+            end = (
+                matches[index + 1].start()
+                if index + 1 < len(matches)
+                else len(value)
+            )
+
+            paragraph = value[start:end].strip()
+
+            if label == "CONCLUSION":
+
+                add_theory_section(
+                    "جمع‌بندی نهایی",
+                    paragraph,
+                    prominent=True,
+                )
+
+            elif label == "REMAINING UNCERTAINTY":
+
+                add_theory_section(
+                    "ابهام باقی‌مانده",
+                    paragraph,
+                )
+
+    def process_critic_fields(fields: dict) -> None:
+
+        for key, value in fields.items():
+
+            if not isinstance(value, str):
+                continue
+
+            key_lower = key.lower()
+
+            if key_lower == "final_result":
+
+                add_final_result(value)
+
+            else:
+
+                title = {
+                    "instruction": "دستور",
+                    "reason": "دلیل",
+                }.get(
+                    key_lower,
+                    key.replace("_", " ").title(),
+                )
+
+                add_theory_section(
+                    title,
+                    value,
+                )
+
+    # --------------------------------------------------------
+    # PROCESS ALL RECORDS
+    # --------------------------------------------------------
+
     for record in records:
 
         role = record["role"]
@@ -766,31 +892,102 @@ def split_persian_documents(
         header = record["header"]
         body = record["body"]
 
+        body_text = "".join(body).strip()
+
+        parsed = parse_nested_json(body_text)
+
         is_debate_message = (
             role in ("BUYER", "SELLER")
             and event == "MESSAGE"
         )
 
-        is_final_result = (
-            role == "CRITIC"
-            and event == "FINAL_RESULT"
-        )
+        # Detect the exact start of the final critic section.
+        if (
+            not finish_started
+            and role == "CRITIC"
+            and event == "TOOL_REQUEST"
+            and isinstance(parsed, dict)
+        ):
 
-        # THEORY:
-        # Keep participant messages and final conclusion.
-        if is_debate_message or is_final_result:
+            arguments = parsed.get("arguments", {})
+
+            if (
+                isinstance(arguments, dict)
+                and str(
+                    arguments.get("next_role", "")
+                ).upper() == "NONE"
+            ):
+
+                finish_started = True
+
+                # Process fields strictly after next_role.
+                after_none = False
+
+                for key, value in arguments.items():
+
+                    if key == "next_role":
+                        after_none = True
+                        continue
+
+                    if after_none:
+
+                        process_critic_fields({
+                            key: value
+                        })
+
+        # Process every subsequent record until EOF.
+        elif finish_started:
+
+            if (
+                role == "CRITIC"
+                and event == "FINAL_RESULT"
+            ):
+
+                add_final_result(body_text)
+
+            elif isinstance(parsed, dict):
+
+                # TOOL_REQUEST arguments, if present.
+                arguments = parsed.get("arguments")
+
+                if isinstance(arguments, dict):
+
+                    process_critic_fields(arguments)
+
+                else:
+
+                    # TOOL_RESULT and other JSON records.
+                    ignored_fields = {
+                        "accepted",
+                        "action",
+                        "name",
+                        "next_role",
+                        "status",
+                    }
+
+                    fields = {
+                        key: value
+                        for key, value in parsed.items()
+                        if key.lower() not in ignored_fields
+                    }
+
+                    process_critic_fields(fields)
+
+        # Participant messages remain in theory.
+        if is_debate_message:
             theory.append(header)
             theory.extend(body)
 
-        # LOG:
-        # Keep every operational record.
-        # Participant message bodies are deliberately omitted.
+        # Room log behavior remains unchanged.
         if is_debate_message:
             room_log.append(header)
             room_log.append("\n")
         else:
             room_log.append(header)
             room_log.extend(body)
+
+    # Append critic sections after participant messages.
+    theory.extend(finish_sections)
 
     theory_content = "".join(theory)
     log_content = "".join(room_log)
