@@ -1482,13 +1482,20 @@ bool HandleCabinOrder()
          success = InitializeLLMTables();
       }      
 
+
+
+
+
+
+
+
       else if(operation == "GLOSSARY")
       {
          CJAVal* entries = order["entries"];
       
          string glossaryFile = Gateway.GetGlossaryFile();
       
-         // افزودن واژه‌های جدید به انتهای فایل
+         // 1. افزودن واژه‌های جدید به فایل
          if(!AppendGlossaryEntries(entries, glossaryFile))
          {
             Print("[GLOSSARY] Append operation failed.");
@@ -1496,7 +1503,7 @@ bool HandleCabinOrder()
          }
          else
          {
-            // خواندن مجدد کل فایل
+            // 2. خواندن کل فایل
             string glossaryContent;
       
             if(!ReadGlossaryFile(
@@ -1509,22 +1516,27 @@ bool HandleCabinOrder()
             }
             else
             {
-               Print(
-                  "[GLOSSARY] Full glossary loaded. Characters=",
-                  StringLen(glossaryContent)
-               );
+               // 3. تحلیل محتوای کامل فایل
+               string recordsJSON;
       
-               success = true;
+               if(!AnalyzeGlossaryContent(
+                     glossaryContent,
+                     recordsJSON
+                  ))
+               {
+                  Print("[GLOSSARY] Content analysis failed.");
+                  success = false;
+               }
+               else
+               {
+                  // 4. ارسال کل واژه‌نامه از طریق Gateway
+                  success = SendGlossary(recordsJSON);
+               }
             }
          }
       }
-
-
-
-
-
-
-
+      
+      
 
 /*
       else if(operation == "GLOSSARY")
