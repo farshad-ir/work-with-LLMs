@@ -3,7 +3,10 @@ import json
 import sqlite3
 import secrets
 
-from app.mt5_sqlite import execute_command
+from app.mt5_sqlite import (
+    execute_command,
+    execute_commands_atomic,
+)
 from app.mt5_thinker_room import consult_mt5
 from datetime import datetime, timezone
 from pathlib import Path
@@ -610,39 +613,100 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
     orchestrator_report = False
     
     if command == "CHART-INIT":
+        
         operation_error = None
-        for index, operation in enumerate(
-            payload["operations"]
-        ):
+
+        operations = payload.get("operations", [])
+
+        # Detect a complete Glossary rebuild request.
+        is_glossary_rebuild = (
+            isinstance(operations, list)
+            and len(operations) in (1, 2)
+            and isinstance(operations[0], dict)
+            and str(
+                operations[0].get("command", "")
+            ).upper() == "MAKE"
+            and operations[0].get("table") == "glossary"
+            and (
+                len(operations) == 1
+                or (
+                    isinstance(operations[1], dict)
+                    and str(
+                        operations[1].get("command", "")
+                    ).upper() == "INSR"
+                    and operations[1].get("table") == "glossary"
+                )
+            )
+        )
+
+        if is_glossary_rebuild:
+
             if _is_mt5_cancel_requested(client_id, request_id):
                 success = False
-                break
-            execution_id = f"{client_id}:{request_id}:{index}"
 
-            try:
-                result = execute_command(
-                    operation,
-                    execution_id=execution_id,
+            else:
+                execution_id = (
+                    f"{client_id}:{request_id}:GLOSSARY"
                 )
 
-            except Exception as exc:
-                success = False
-                operation_error = {
-                    "error_type": type(exc).__name__,
-                    "error": str(exc)[:1000],
-                }
-                break
+                try:
+                    result = execute_commands_atomic(
+                        operations,
+                        execution_id=execution_id,
+                    )
 
-            operation_results.append({
-                "index": index,
-                **result,
-            })
+                    success = result.get("success", False)
 
-            if not result.get("success"):
-                success = False
-                break
+                    operation_results.append({
+                        "index": "atomic",
+                        **result,
+                    })
 
-        
+                except Exception as exc:
+                    success = False
+
+                    operation_error = {
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:1000],
+                    }
+
+        else:
+
+            # Keep the original execution behavior
+            # for all non-Glossary CHART-INIT requests.
+            for index, operation in enumerate(operations):
+
+                if _is_mt5_cancel_requested(client_id, request_id):
+                    success = False
+                    break
+
+                execution_id = f"{client_id}:{request_id}:{index}"
+
+                try:
+                    result = execute_command(
+                        operation,
+                        execution_id=execution_id,
+                    )
+
+                except Exception as exc:
+                    success = False
+
+                    operation_error = {
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:1000],
+                    }
+
+                    break
+
+                operation_results.append({
+                    "index": index,
+                    **result,
+                })
+
+                if not result.get("success"):
+                    success = False
+                    break
+
         mads_result = None
         
         if success and payload.get("run_mads") is True:
