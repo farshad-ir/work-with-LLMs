@@ -1077,9 +1077,7 @@ bool ReadGlossaryFile(
 
    int handle = FileOpen(
       filePath,
-      FILE_READ | FILE_TXT | FILE_COMMON,
-      '\n',
-      CP_UTF8
+      FILE_READ | FILE_TXT | FILE_COMMON | FILE_UNICODE
    );
 
    if(handle == INVALID_HANDLE)
@@ -1102,8 +1100,6 @@ bool ReadGlossaryFile(
 
    return true;
 }
-
-
 
 
 
@@ -1177,9 +1173,7 @@ bool AppendGlossaryEntries(
    // باز کردن فایل برای خواندن و نوشتن
    int handle = FileOpen(
       filePath,
-      FILE_READ | FILE_WRITE | FILE_TXT | FILE_COMMON,
-      '\n',
-      CP_UTF8
+      FILE_READ | FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_UNICODE
    );
 
    if(handle == INVALID_HANDLE)
