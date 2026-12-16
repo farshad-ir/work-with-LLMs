@@ -30,6 +30,8 @@ public:
 
    static const string SYSTEM_INSTRUCTIONS_INSERT;
 
+   static const string TRANSLATION_GLOSSARY_COLUMNS;
+
 
    //===============================================================
    // DOCUMENTED: LLM-Trading-Consultation-Workflow.md
@@ -209,6 +211,19 @@ const string CMT5DatabaseSchema::SIMULATED_TRADES_COLUMNS =
    "["
    "{\"name\":\"ticket\",\"type\":\"INTEGER\"},"
    "{\"name\":\"open_price\",\"type\":\"REAL\"}"
+   "]";
+
+
+
+//+------------------------------------------------------------------+
+//| Translation Glossary                                             |
+//+------------------------------------------------------------------+
+
+const string CMT5DatabaseSchema::TRANSLATION_GLOSSARY_COLUMNS =
+   "["
+   "{\"name\":\"source_term\",\"type\":\"TEXT\",\"not_null\":true},"
+   "{\"name\":\"persian_term\",\"type\":\"TEXT\",\"not_null\":true},"
+   "{\"name\":\"description\",\"type\":\"TEXT\"}"
    "]";
 
 
