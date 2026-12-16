@@ -1292,6 +1292,55 @@ bool AnalyzeGlossaryContent(
 
 
 
+bool SendGlossary(const string recordsJSON)
+{
+   string data = "{";
+
+   data += "\"command\":\"CHART-INIT\",";
+   data += "\"operations\":[";
+
+   // بازسازی کامل جدول Glossary
+   data += "{";
+   data += "\"command\":\"MAKE\",";
+   data += "\"table\":\"glossary\",";
+   data += "\"columns\":" + schema.TRANSLATION_GLOSSARY_COLUMNS;
+   data += "}";
+
+   // درج رکوردها، فقط در صورت وجود
+   if(recordsJSON != "" && recordsJSON != "[]")
+   {
+      data += ",";
+
+      data += "{";
+      data += "\"command\":\"INSR\",";
+      data += "\"table\":\"glossary\",";
+      data += "\"records\":" + recordsJSON;
+      data += "}";
+   }
+
+   data += "]}";
+
+   Print(
+      "[GLOSSARY] Sending full glossary. JSON characters=",
+      StringLen(data)
+   );
+
+   bool success = Gateway.ExecuteRequest(data);
+
+   if(!success)
+   {
+      Print("[GLOSSARY] Gateway transmission failed.");
+      return false;
+   }
+
+   Print("[GLOSSARY] Gateway accepted the request.");
+
+   return true;
+}
+
+
+
+
 bool AppendGlossaryEntries(
    CJAVal* entries,
    const string filePath
