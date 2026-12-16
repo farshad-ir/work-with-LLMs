@@ -1,3 +1,9 @@
+# ============================================================
+# HOW TO RUN: python scripts/translation_monitor.py 
+# or With These: 
+# --interval 5  refresh every 5 seconds 
+# --stale 180   warns after 180 seconds of inactivity
+# ============================================================
 
 import argparse
 import sqlite3
