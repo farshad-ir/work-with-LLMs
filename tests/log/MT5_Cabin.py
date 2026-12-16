@@ -432,9 +432,11 @@ class MT5Cabin:
         self.update_sql_direct_fields()
 
     
+
     def build_llm_form(self):
     
         self.llm_operation_var = tk.StringVar(value="INIT")
+        self.glossary_entries = []
     
         ttk.Label(
             self.command_fields_frame,
@@ -444,12 +446,182 @@ class MT5Cabin:
         self.llm_operation_selector = ttk.Combobox(
             self.command_fields_frame,
             textvariable=self.llm_operation_var,
-            values=["INIT", "DEBATE", "HUMAN"],
+            values=["INIT", "GLOSSARY", "HUMAN"],
             state="readonly",
             width=20
         )
     
         self.llm_operation_selector.pack(anchor="w", pady=3)
+    
+        self.llm_operation_selector.bind(
+            "<<ComboboxSelected>>",
+            self.on_llm_operation_changed
+        )
+    
+    
+    def on_llm_operation_changed(self, event=None):
+    
+        if self.llm_operation_var.get() == "GLOSSARY":
+            self.open_glossary_dialog()
+    
+    
+    def open_glossary_dialog(self):
+    
+        if (
+            hasattr(self, "glossary_dialog")
+            and self.glossary_dialog.winfo_exists()
+        ):
+            self.glossary_dialog.lift()
+            return
+    
+        dialog = tk.Toplevel(self.window)
+        self.glossary_dialog = dialog
+    
+        dialog.title("Translation Glossary")
+        dialog.geometry("950x430")
+        dialog.minsize(800, 300)
+        dialog.transient(self.window)
+        dialog.grab_set()
+    
+        container = ttk.Frame(dialog, padding=12)
+        container.pack(fill="both", expand=True)
+    
+        ttk.Label(
+            container,
+            text="Glossary Entries",
+            font=("Arial", 13, "bold")
+        ).pack(anchor="w", pady=(0, 10))
+    
+        rows_frame = ttk.Frame(container)
+        rows_frame.pack(fill="both", expand=True)
+    
+        rows_frame.columnconfigure(0, weight=1)
+    
+        headers = ttk.Frame(rows_frame)
+        headers.grid(row=0, column=0, sticky="ew")
+    
+        ttk.Label(
+            headers,
+            text="English Term",
+            width=25
+        ).pack(side="left", padx=3)
+    
+        ttk.Label(
+            headers,
+            text="Persian Term",
+            width=25
+        ).pack(side="left", padx=3)
+    
+        ttk.Label(
+            headers,
+            text="Description",
+            width=45
+        ).pack(side="left", padx=3)
+    
+        rows = []
+    
+        def add_row():
+    
+            row_frame = ttk.Frame(rows_frame)
+            row_frame.grid(
+                row=len(rows) + 1,
+                column=0,
+                sticky="ew",
+                pady=3
+            )
+    
+            source_entry = ttk.Entry(row_frame, width=25)
+            source_entry.pack(side="left", padx=3)
+    
+            persian_entry = ttk.Entry(row_frame, width=25)
+            persian_entry.pack(side="left", padx=3)
+    
+            description_entry = ttk.Entry(row_frame, width=45)
+            description_entry.pack(side="left", padx=3)
+    
+            rows.append({
+                "source": source_entry,
+                "persian": persian_entry,
+                "description": description_entry
+            })
+    
+            if len(rows) == 1:
+                source_entry.focus_set()
+    
+        def submit_glossary():
+    
+            entries = []
+    
+            for index, row in enumerate(rows, start=1):
+    
+                source = row["source"].get().strip()
+                persian = row["persian"].get().strip()
+                description = row["description"].get().strip()
+    
+                if not source and not persian and not description:
+                    continue
+    
+                if not source or not persian:
+                    messagebox.showerror(
+                        "Glossary Error",
+                        f"Row {index}: English and Persian terms are required.",
+                        parent=dialog
+                    )
+                    return
+    
+                entries.append({
+                    "source_term": source,
+                    "persian_term": persian,
+                    "description": description
+                })
+    
+            if not entries:
+                messagebox.showerror(
+                    "Glossary Error",
+                    "Enter at least one glossary entry.",
+                    parent=dialog
+                )
+                return
+    
+            self.glossary_entries = entries
+    
+            dialog.destroy()
+            self.send_command()
+    
+        add_row()
+    
+        toolbar = ttk.Frame(container)
+        toolbar.pack(fill="x", pady=(12, 0))
+    
+        ttk.Button(
+            toolbar,
+            text="+ Add Row",
+            command=add_row
+        ).pack(side="left")
+    
+        ttk.Button(
+            toolbar,
+            text="SEND",
+            command=submit_glossary
+        ).pack(side="right")
+    
+        ttk.Button(
+            toolbar,
+            text="CANCEL",
+            command=lambda: self.cancel_glossary_dialog()
+        ).pack(side="right", padx=5)
+    
+    
+    def cancel_glossary_dialog(self):
+    
+        if (
+            hasattr(self, "glossary_dialog")
+            and self.glossary_dialog.winfo_exists()
+        ):
+            self.glossary_dialog.destroy()
+    
+        self.llm_operation_var.set("INIT")
+    
 
 
     
@@ -955,13 +1127,32 @@ class MT5Cabin:
                 command["start"] = start_date
                 command["end"] = end_date
                 command["count"] = count
-                
+      
         elif command_type == "LLM-GROUP":
+        
+            operation = self.llm_operation_var.get()
         
             command = {
                 "command": "LLM-GROUP",
-                "operation": self.llm_operation_var.get()
+                "operation": operation
             }
+        
+            if operation == "GLOSSARY":
+        
+                entries = getattr(
+                    self,
+                    "glossary_entries",
+                    []
+                )
+        
+                if not entries:
+                    raise CabinError(
+                        "No glossary entries were provided."
+                    )
+        
+                command["entries"] = entries
+                  
+
 
         
         else:
