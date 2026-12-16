@@ -1063,6 +1063,11 @@ bool InitializeLLMHumanIntervention()
 
 
 
+
+
+
+
+
 bool ReadGlossaryFile(
    const string filePath,
    string &content
@@ -1085,16 +1090,161 @@ bool ReadGlossaryFile(
 
    while(!FileIsEnding(handle))
    {
-      string source_term = FileReadString(handle);
-      string persian_term = FileReadString(handle);
-      string description = FileReadString(handle);
+      string line = FileReadString(handle);
 
-      content += source_term + "\n";
-      content += persian_term + "\n";
-      content += description + "\n\n";
+      content += line;
+
+      if(!FileIsEnding(handle))
+         content += "\n";
    }
 
    FileClose(handle);
+
+   return true;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+string GlossaryCleanLine(string value)
+{
+   StringReplace(value, "\r", " ");
+   StringReplace(value, "\n", " ");
+   StringReplace(value, "\t", " ");
+
+   StringTrimLeft(value);
+   StringTrimRight(value);
+
+   return value;
+}
+
+
+bool AppendGlossaryEntries(
+   CJAVal* entries,
+   const string filePath
+)
+{
+   if(CheckPointer(entries) == POINTER_INVALID)
+   {
+      Print("[GLOSSARY] Invalid entries pointer.");
+      return false;
+   }
+
+   int count = entries.Size();
+
+   if(count <= 0)
+   {
+      Print("[GLOSSARY] No entries received.");
+      return false;
+   }
+
+   // مرحله اول: اعتبارسنجی تمام مدخل‌ها
+   for(int i = 0; i < count; i++)
+   {
+      CJAVal* item = entries[i];
+
+      if(CheckPointer(item) == POINTER_INVALID)
+      {
+         Print("[GLOSSARY] Invalid entry at index: ", i);
+         return false;
+      }
+
+      string source_term =
+         GlossaryCleanLine(item["source_term"].ToStr());
+
+      string persian_term =
+         GlossaryCleanLine(item["persian_term"].ToStr());
+
+      if(source_term == "" || persian_term == "")
+      {
+         Print("[GLOSSARY] Empty term at index: ", i);
+         return false;
+      }
+   }
+
+   // باز کردن فایل برای خواندن و نوشتن
+   int handle = FileOpen(
+      filePath,
+      FILE_READ | FILE_WRITE | FILE_TXT | FILE_COMMON,
+      '\n',
+      CP_UTF8
+   );
+
+   if(handle == INVALID_HANDLE)
+   {
+      Print("[GLOSSARY] Cannot open file. Error=", GetLastError());
+      return false;
+   }
+
+   // رفتن به انتهای فایل
+   ulong fileSize = FileSize(handle);
+
+   if(!FileSeek(handle, 0, SEEK_END))
+   {
+      Print("[GLOSSARY] SEEK_END failed.");
+      FileClose(handle);
+      return false;
+   }
+
+   string output = "";
+
+   // جداسازی محتوای قبلی از مدخل‌های جدید
+   if(fileSize > 0)
+      output += "\n";
+
+   // ساخت مدخل‌ها
+   for(int i = 0; i < count; i++)
+   {
+      CJAVal* item = entries[i];
+
+      string source_term =
+         GlossaryCleanLine(item["source_term"].ToStr());
+
+      string persian_term =
+         GlossaryCleanLine(item["persian_term"].ToStr());
+
+      string description =
+         GlossaryCleanLine(item["description"].ToStr());
+
+      output += source_term + "\n";
+      output += persian_term + "\n";
+
+      // سطر سوم فقط در صورت وجود توضیح
+      if(description != "")
+         output += description + "\n";
+
+      // یک سطر خالی بعد از هر مدخل
+      output += "\n";
+   }
+
+   uint written = FileWriteString(handle, output);
+
+   FileClose(handle);
+
+   if(written == 0)
+   {
+      Print("[GLOSSARY] File append failed.");
+      return false;
+   }
+
+   Print(
+      "[GLOSSARY] Entries appended successfully: ",
+      count,
+      " | Bytes written: ",
+      written
+   );
 
    return true;
 }
@@ -1123,6 +1273,51 @@ bool HandleCabinOrder()
          success = InitializeLLMTables();
       }      
 
+      else if(operation == "GLOSSARY")
+      {
+         CJAVal* entries = order["entries"];
+      
+         string glossaryFile = Gateway.GetGlossaryFile();
+      
+         // افزودن واژه‌های جدید به انتهای فایل
+         if(!AppendGlossaryEntries(entries, glossaryFile))
+         {
+            Print("[GLOSSARY] Append operation failed.");
+            success = false;
+         }
+         else
+         {
+            // خواندن مجدد کل فایل
+            string glossaryContent;
+      
+            if(!ReadGlossaryFile(
+                  glossaryFile,
+                  glossaryContent
+               ))
+            {
+               Print("[GLOSSARY] Full file read failed.");
+               success = false;
+            }
+            else
+            {
+               Print(
+                  "[GLOSSARY] Full glossary loaded. Characters=",
+                  StringLen(glossaryContent)
+               );
+      
+               success = true;
+            }
+         }
+      }
+
+
+
+
+
+
+
+
+/*
       else if(operation == "GLOSSARY")
       {
          CJAVal* entries = order["entries"];
@@ -1164,7 +1359,11 @@ bool HandleCabinOrder()
          }
       
          success = true;
-      }      
+      } 
+      
+      */
+      
+           
       else if(operation == "HUMAN")
       {
          success = InitializeLLMHumanIntervention();
