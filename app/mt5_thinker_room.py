@@ -35,6 +35,57 @@ def _normalize_provider_name(name: str) -> str:
     return aliases.get(name, name)
 
 
+def _classify_mt5_error(exc: Exception) -> str:
+    message = str(exc)
+
+    # HTTP status codes: preserve the exact 4xx/5xx code.
+    if message.startswith("Provider HTTP "):
+        status_text = message.partition("Provider HTTP ")[2].partition(":")[0]
+        try:
+            status_code = int(status_text)
+            if 400 <= status_code <= 599:
+                return str(status_code)
+        except (TypeError, ValueError):
+            pass
+
+    # Network and connection errors.
+    if isinstance(exc, httpx.TimeoutException):
+        return "TiOut"
+
+    if isinstance(exc, httpx.RequestError):
+        return "WebErr"
+
+    # Provider configuration.
+    if "disabled or not configured" in message:
+        return "Config"
+
+    # Model rejected by MT5.
+    if "MT5_REJECTED_MODEL" in message:
+        return "Model"
+
+    # Invalid JSON returned by the provider.
+    if isinstance(exc, json.JSONDecodeError):
+        return "BadJSN"
+
+    if "MT5_INVALID_TRANSLATION_JSON" in message:
+        return "BadJSON"
+
+    # Invalid response structure or part identifiers.
+    if any(
+        marker in message
+        for marker in (
+            "MT5_INVALID_TRANSLATION_FORMAT",
+            "MT5_MISSING_PART_IDS",
+            "MT5_PART_IDS_MISMATCH",
+            "Invalid Chat Completions response",
+            "Provider response has no message",
+            "Provider response content is not text",
+        )
+    ):
+        return "Format"
+
+    return "Other"
+
 def _record_result(
     model_key: str,
     input_chars: int,
@@ -364,7 +415,7 @@ def consult_mt5(
                     model_key=model_key,
                     input_chars=input_chars,
                     success=False,
-                    error_type="mt5_provider_error",
+                    error_type=_classify_mt5_error(exc),
                     error_message=str(exc)[:500],
                     consumer_id=consumer_id,
                 )
