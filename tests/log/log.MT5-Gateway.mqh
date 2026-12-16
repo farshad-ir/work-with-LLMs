@@ -8,6 +8,8 @@
 #define GATEWAY_MAX_ACK_ATTEMPTS   5
 #define GATEWAY_SLEEP_SECONDS      1
 
+#define FOLDER                     "LLM-LQ"
+
 #import "egg.dll"
    int SendLatestJson(string filePath);
    int PollResponses(string pathParameter, uchar &output[], int outputCapacity);
@@ -72,6 +74,7 @@ private:
 
    string m_folderName;
    string m_rootDir;
+   string m_glossaryDir;
    string m_feedFile;
    string m_tempDir;
 
@@ -1832,7 +1835,7 @@ private:
          if( command == "CONSULT-LLM") {
             Print("========== CONSULT-LLM received ==========");
             if(xFirst){
-               my_eController.Initialize("LLM-LQ/LLM-B");
+               my_eController.Initialize("FOLDER/LLM-B");
                xFirst = false;
             }
             
@@ -2389,7 +2392,8 @@ public:
       m_clientId = clientId;
       m_folderName = folderName;
    
-      m_rootDir = "LLM-LQ/" + folderName;
+      m_glossaryDir = FOLDER ;
+      m_rootDir = FOLDER + "/" + folderName;
       m_feedFile = m_rootDir + "/mt5_feed.json";
    
       m_tempDir = m_rootDir + "/Gateway/temp";
@@ -2409,9 +2413,9 @@ public:
       m_controlFile = m_controlDir + "/control.json";
       m_mt5ResendPending = false;
       anum = 0 ;
-      xFirst = true;
+      
 
-      if(!GatewayEnsureFolder("LLM-LQ") ||
+      if(!GatewayEnsureFolder(FOLDER) ||
          !GatewayEnsureFolder(m_rootDir) ||
          !GatewayEnsureFolder(m_rootDir + "/Gateway") ||
          !GatewayEnsureFolder(m_tempDir) ||
@@ -2553,7 +2557,10 @@ public:
    {
       return m_lastRequestId;
    }
-
+   string GetGlossaryFile()
+   {
+      return FOLDER + "/Glossary.txt";
+   }
    bool ReadResponse(
       const string requestId,
       CJAVal &result
