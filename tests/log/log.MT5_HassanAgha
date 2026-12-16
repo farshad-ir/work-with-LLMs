@@ -655,7 +655,7 @@ void OnTimer()
       currentStep == "INITIAL_DEBATE" ||
       StringFind(currentStep, "START_DEBATE_") == 0;
 
-   int requiredInterval = debateStepRunning ? 1 : 1;
+   int requiredInterval = debateStepRunning ? 120 : 1;
 
    if(CurrentTimerInterval != requiredInterval)
    {
@@ -1063,6 +1063,43 @@ bool InitializeLLMHumanIntervention()
 
 
 
+bool ReadGlossaryFile(
+   const string filePath,
+   string &content
+)
+{
+   content = "";
+
+   int handle = FileOpen(
+      filePath,
+      FILE_READ | FILE_TXT | FILE_COMMON,
+      '\n',
+      CP_UTF8
+   );
+
+   if(handle == INVALID_HANDLE)
+   {
+      Print("[GLOSSARY] Cannot open file: ", GetLastError());
+      return false;
+   }
+
+   while(!FileIsEnding(handle))
+   {
+      string source_term = FileReadString(handle);
+      string persian_term = FileReadString(handle);
+      string description = FileReadString(handle);
+
+      content += source_term + "\n";
+      content += persian_term + "\n";
+      content += description + "\n\n";
+   }
+
+   FileClose(handle);
+
+   return true;
+}
+
+
 bool HandleCabinOrder()
 {
    CJAVal order = Gateway.get_cabin_order();
@@ -1084,11 +1121,50 @@ bool HandleCabinOrder()
       if(operation == "INIT")
       {
          success = InitializeLLMTables();
-      }
-      else if(operation == "DEBATE")
+      }      
+
+      else if(operation == "GLOSSARY")
       {
-         success = InitializeLLMDebate();
-      }
+         CJAVal* entries = order["entries"];
+      
+         if(CheckPointer(entries) == POINTER_INVALID)
+         {
+            Print("[GLOSSARY] Entries array not found.");
+            return false;
+         }
+      
+         int count = entries.Size();
+      
+         Print("[GLOSSARY] Received entries: ", count);
+      
+         for(int i = 0; i < count; i++)
+         {
+            CJAVal* item = entries[i];
+      
+            string source_term =
+               item["source_term"].ToStr();
+      
+            string persian_term =
+               item["persian_term"].ToStr();
+      
+            string description =
+               item["description"].ToStr();
+         }
+      
+         string glossaryFile = Gateway.GetGlossaryFile();
+      
+         string glossaryContent;
+      
+         if(!ReadGlossaryFile(
+               glossaryFile,
+               glossaryContent
+            ))
+         {
+            return false;
+         }
+      
+         success = true;
+      }      
       else if(operation == "HUMAN")
       {
          success = InitializeLLMHumanIntervention();
@@ -2573,4 +2649,3 @@ void Simulation()
       }
    }
 }
-
