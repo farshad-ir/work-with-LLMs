@@ -35,7 +35,9 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "translation.db"
 
 POLL_INTERVAL = 2
-
+# Installation test: translate only the first batch with bot1.
+# Set to False for normal full translation.
+TEST_FIRST_BATCH = True
 
 # ============================================================
 # HELPERS
@@ -1677,7 +1679,10 @@ def _translate_worker(
     return results
 
 
-def _finalize_translation_job(job_id: str) -> dict:
+def _finalize_translation_job(
+    job_id: str,
+    allow_partial: bool = False,
+) -> dict:
     """Rebuild and save the complete translated documents."""
 
     with get_connection() as conn:
@@ -1708,19 +1713,27 @@ def _finalize_translation_job(job_id: str) -> dict:
     if document is None or document["cooked_content"] is None:
         raise ValueError("Cooked document not found.")
 
-    for row in rows:
+    if not allow_partial:
+        for row in rows:
+            if (
+                row["status"] != "TRANSLATED"
+                or row["translated_text"] is None
+            ):
+                raise ValueError(
+                    f"Untranslated segment remains: {row['sequence']}"
+                )
+
+    translated_content = document["cooked_content"]
+
+    # Replace translated segments only.
+    # Untranslated segments remain unchanged in the original language.
+    for row in reversed(rows):
         if (
             row["status"] != "TRANSLATED"
             or row["translated_text"] is None
         ):
-            raise ValueError(
-                f"Untranslated segment remains: {row['sequence']}"
-            )
+            continue
 
-    translated_content = document["cooked_content"]
-
-    # Replace segments from the end to preserve original offsets.
-    for row in reversed(rows):
         translated_content = (
             translated_content[:row["start_offset"]]
             + row["translated_text"]
@@ -1818,6 +1831,23 @@ def resume_translation_job(job_id: str) -> dict:
 
         if not batches:
             return _finalize_translation_job(job_id)
+
+        if TEST_FIRST_BATCH:
+            first_result = translate_batch(
+                job_id=job_id,
+                batch=batches[0],
+                consumer_id="bot1",
+            )
+
+            if first_result["saved_count"] < 1:
+                raise RuntimeError(
+                    "Test batch returned no saved translations."
+                )
+
+            return _finalize_translation_job(
+                job_id,
+                allow_partial=True,
+            )
 
         bot_count = min(5, len(batches))
 
