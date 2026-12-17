@@ -47,6 +47,7 @@ from app.mt5_delivery import (
     acknowledge_mt5_response,
     RequestConflictError, 
     cancel_mt5_request,
+    run_translation_and_publish,
 )
 from app.mt5_sqlite import execute_command
 
@@ -782,6 +783,7 @@ async def mt5_ingest(request: Request, background_tasks: BackgroundTasks,):
 @app.get("/v1/mt5/poll")
 async def mt5_poll(
     client_id: str,
+    background_tasks: BackgroundTasks,
     request_id: str | None = None,
     action: str = "POLL",
     protocol: str = "mt5-gateway",
@@ -849,6 +851,24 @@ async def mt5_poll(
 
         try:
             result = acknowledge_mt5_response(envelope)
+
+            start_translation = result.pop(
+                "_start_translation",
+                False,
+            )
+
+            translation_job_id = result.pop(
+                "_translation_job_id",
+                None,
+            )
+
+            if start_translation:
+                background_tasks.add_task(
+                    run_translation_and_publish,
+                    client_id,
+                    request_id,
+                    translation_job_id,
+                )
 
         except RequestConflictError as exc:
             return JSONResponse(
