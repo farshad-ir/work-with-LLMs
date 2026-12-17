@@ -243,7 +243,17 @@ def submit_content(
                 now,
             ),
         )
+        
+    output_dir = BASE_DIR / "translations" / job_id
+    output_dir.mkdir(parents=True, exist_ok=True)
 
+    raw_path = output_dir / "raw.md"
+    raw_path.write_text(
+        raw_content,
+        encoding="utf-8",
+    )
+
+    return job_id
     return job_id
 
 
@@ -251,7 +261,7 @@ def submit_content(
 # CLAIM NEXT JOB
 # ============================================================
 
-def claim_next_job() -> Optional[dict]:
+def claim_next_job(job_id: Optional[str] = None) -> Optional[dict]:
     """
     Atomically claim the oldest QUEUED job.
 
@@ -263,26 +273,39 @@ def claim_next_job() -> Optional[dict]:
 
         conn.execute("BEGIN IMMEDIATE")
 
-        row = conn.execute(
-            """
-            SELECT
-                jobs.id,
-                jobs.source_name,
-                jobs.status,
-                documents.raw_content
-
-            FROM jobs
-
-            JOIN documents
-                ON documents.job_id = jobs.id
-
-            WHERE jobs.status = 'QUEUED'
-
-            ORDER BY jobs.created_at ASC
-
-            LIMIT 1
-            """
-        ).fetchone()
+        if job_id:
+            row = conn.execute(
+                """
+                SELECT
+                    jobs.id,
+                    jobs.source_name,
+                    jobs.status,
+                    documents.raw_content
+                FROM jobs
+                JOIN documents
+                    ON documents.job_id = jobs.id
+                WHERE jobs.id = ?
+                  AND jobs.status = 'QUEUED'
+                LIMIT 1
+                """,
+                (job_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT
+                    jobs.id,
+                    jobs.source_name,
+                    jobs.status,
+                    documents.raw_content
+                FROM jobs
+                JOIN documents
+                    ON documents.job_id = jobs.id
+                WHERE jobs.status = 'QUEUED'
+                ORDER BY jobs.created_at ASC
+                LIMIT 1
+                """
+            ).fetchone()
 
         if row is None:
             return None
@@ -1421,7 +1444,7 @@ def parse_partial_json_array(answer: str) -> list[dict]:
 # PROCESS NEXT QUEUED JOB
 # ============================================================
 
-def process_next_job():
+def process_next_job(job_id: Optional[str] = None):
     """
     Claim and cook one queued debate.
 
@@ -1430,7 +1453,7 @@ def process_next_job():
         None if queue is empty
     """
 
-    job = claim_next_job()
+    job = claim_next_job(job_id)
 
     if job is None:
         return None
@@ -1450,6 +1473,16 @@ def process_next_job():
             segments=segments,
         )
 
+        
+        output_dir = BASE_DIR / "translations" / job_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        cooked_path = output_dir / "cooked.md"
+        cooked_path.write_text(
+            cooked,
+            encoding="utf-8",
+        )
+        
         return {
             "job_id": job_id,
             "source_name": job["source_name"],
