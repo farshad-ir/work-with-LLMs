@@ -1294,6 +1294,8 @@ def acknowledge_mt5_response(envelope):
     finally:
         conn.close()
 
+    
+
     return {
         "protocol": "mt5-gateway",
         "version": 1,
@@ -1304,6 +1306,7 @@ def acknowledge_mt5_response(envelope):
         "status": "ACKNOWLEDGED",
         "request_complete": request_complete,
         "_start_translation": start_translation,
+        "_translation_job_id": row["translation_job_id"],
     }
 
 def run_translation_and_publish(client_id, request_id, job_id):
