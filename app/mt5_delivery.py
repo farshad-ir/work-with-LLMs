@@ -1129,6 +1129,8 @@ def acknowledge_mt5_response(envelope):
     ):
         raise ValueError("Invalid ACK identifiers.")
 
+    start_translation = False
+
     conn = _connect()
 
     try:
@@ -1136,7 +1138,13 @@ def acknowledge_mt5_response(envelope):
 
         row = conn.execute(
             """
-            SELECT status, response_id, response_json, acknowledged_at
+            SELECT
+                status,
+                response_id,
+                response_json,
+                acknowledged_at,
+                delivery_stage,
+                translation_job_id
             FROM mt5_delivery_requests
             WHERE client_id = ?
               AND request_id = ?
@@ -1147,24 +1155,135 @@ def acknowledge_mt5_response(envelope):
         if row is None:
             raise ValueError("Request not found.")
 
-        if not row["response_json"]:
-            raise ValueError("Response is not ready.")
-
         if row["response_id"] != response_id:
             raise RequestConflictError("response_id mismatch.")
 
-        if row["acknowledged_at"] is None:
-            conn.execute(
-                """
-                UPDATE mt5_delivery_requests
-                SET status = 'ACKNOWLEDGED',
-                    acknowledged_at = ?
-                WHERE client_id = ?
-                  AND request_id = ?
-                  AND acknowledged_at IS NULL
-                """,
-                (_now(), client_id, request_id),
+        if row["acknowledged_at"] is not None:
+            request_complete = (
+                row["delivery_stage"] == 3
+                and row["status"] == "COMPLETED"
             )
+
+        else:
+            if not row["response_json"]:
+                raise ValueError("Response is not ready.")
+
+            stage = row["delivery_stage"]
+
+            if stage == 1:
+                if not row["translation_job_id"]:
+                    raise ValueError("Translation job ID is missing.")
+
+                conn.execute(
+                    """
+                    UPDATE mt5_delivery_requests
+                    SET delivery_stage = 2,
+                        status = 'PROCESSING',
+                        response_json = NULL,
+                        acknowledged_at = ?
+                    WHERE client_id = ?
+                      AND request_id = ?
+                    """,
+                    (
+                        _now(),
+                        client_id,
+                        request_id,
+                    ),
+                )
+
+                start_translation = True
+                request_complete = False
+
+            elif stage == 2:
+                job_id = row["translation_job_id"]
+
+                if not job_id:
+                    raise ValueError("Translation job ID is missing.")
+
+                log_path = (
+                    BASE_DIR
+                    / "app"
+                    / "translations"
+                    / job_id
+                    / "room_log.md"
+                )
+
+                if not log_path.is_file():
+                    raise ValueError("room_log.md is not ready.")
+
+                log_content = log_path.read_text(encoding="utf-8")
+
+                if not log_content.strip():
+                    raise ValueError("room_log.md is empty.")
+
+                next_response = {
+                    "protocol": "mt5-gateway",
+                    "version": 1,
+                    "message_type": "POLL_RESULT",
+                    "client_id": client_id,
+                    "request_id": request_id,
+                    "status": "COMPLETED",
+                    "response_id": secrets.token_hex(16),
+                    "created_at": _now(),
+                    "payload": {
+                        "delivery_stage": 3,
+                        "document_type": "room_log",
+                        "translation_job_id": job_id,
+                        "content": log_content,
+                    },
+                }
+
+                next_response_json = json.dumps(
+                    next_response,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+
+                conn.execute(
+                    """
+                    UPDATE mt5_delivery_requests
+                    SET delivery_stage = 3,
+                        status = 'COMPLETED',
+                        response_id = ?,
+                        response_json = ?,
+                        acknowledged_at = NULL
+                    WHERE client_id = ?
+                      AND request_id = ?
+                    """,
+                    (
+                        next_response["response_id"],
+                        next_response_json,
+                        client_id,
+                        request_id,
+                    ),
+                )
+
+                request_complete = False
+
+            elif stage == 3:
+                conn.execute(
+                    """
+                    UPDATE mt5_delivery_requests
+                    SET status = 'COMPLETED',
+                        acknowledged_at = ?
+                    WHERE client_id = ?
+                      AND request_id = ?
+                    """,
+                    (
+                        _now(),
+                        client_id,
+                        request_id,
+                    ),
+                )
+
+                request_complete = True
+
+            else:
+                raise ValueError(
+                    f"Invalid delivery stage: {stage}"
+                )
 
         conn.commit()
 
@@ -1183,4 +1302,6 @@ def acknowledge_mt5_response(envelope):
         "request_id": request_id,
         "response_id": response_id,
         "status": "ACKNOWLEDGED",
+        "request_complete": request_complete,
+        "_start_translation": start_translation,
     }
