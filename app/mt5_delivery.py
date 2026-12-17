@@ -1305,3 +1305,86 @@ def acknowledge_mt5_response(envelope):
         "request_complete": request_complete,
         "_start_translation": start_translation,
     }
+
+def run_translation_and_publish(client_id, request_id, job_id):
+    result = resume_translation_job(job_id)
+
+    if result.get("status") != "COMPLETED":
+        raise RuntimeError(
+            f"Translation failed: {result}"
+        )
+
+    theory_path = (
+        BASE_DIR
+        / "app"
+        / "translations"
+        / job_id
+        / "debate_theory.md"
+    )
+
+    if not theory_path.is_file():
+        raise FileNotFoundError(theory_path)
+
+    content = theory_path.read_text(encoding="utf-8")
+
+    if not content.strip():
+        raise ValueError("debate_theory.md is empty.")
+
+    response = {
+        "protocol": "mt5-gateway",
+        "version": 1,
+        "message_type": "POLL_RESULT",
+        "client_id": client_id,
+        "request_id": request_id,
+        "status": "COMPLETED",
+        "response_id": secrets.token_hex(16),
+        "created_at": _now(),
+        "payload": {
+            "delivery_stage": 2,
+            "document_type": "debate_theory",
+            "translation_job_id": job_id,
+            "content": content,
+        },
+    }
+
+    response_json = json.dumps(
+        response,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+    conn = _connect()
+
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        conn.execute(
+            """
+            UPDATE mt5_delivery_requests
+            SET status = 'COMPLETED',
+                response_id = ?,
+                response_json = ?,
+                acknowledged_at = NULL
+            WHERE client_id = ?
+              AND request_id = ?
+              AND delivery_stage = 2
+              AND response_json IS NULL
+            """,
+            (
+                response["response_id"],
+                response_json,
+                client_id,
+                request_id,
+            ),
+        )
+
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
