@@ -2,7 +2,7 @@ import hashlib
 import json
 import sqlite3
 import secrets
-
+from app.debate_translator import submit_content, process_next_job, resume_translation_job
 from app.mt5_sqlite import (
     execute_command,
     execute_commands_atomic,
@@ -91,15 +91,25 @@ def init_mt5_delivery_db():
                 "PRAGMA table_info(mt5_delivery_requests)"
             ).fetchall()
         }
-
+        
         if "cancel_requested_at" not in columns:
             conn.execute("""
                 ALTER TABLE mt5_delivery_requests
                 ADD COLUMN cancel_requested_at TEXT
             """)
 
+        if "delivery_stage" not in columns:
+            conn.execute("""
+                ALTER TABLE mt5_delivery_requests
+                ADD COLUMN delivery_stage INTEGER NOT NULL DEFAULT 0
+            """)
 
-        
+        if "translation_job_id" not in columns:
+            conn.execute("""
+                ALTER TABLE mt5_delivery_requests
+                ADD COLUMN translation_job_id TEXT
+            """)
+
         conn.commit()
 
     finally:
