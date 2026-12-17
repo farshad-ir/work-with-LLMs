@@ -45,6 +45,7 @@ enum GatewayEvent
    EVENT_NETWORK_ERROR,
    EVENT_ACK_READY,
    EVENT_ACK_OK,
+   EVENT_ACK_CONTINUE,
    EVENT_ACK_FAILED,
    EVENT_CLEANUP_OK,
    EVENT_CLEANUP_FAILED
@@ -95,6 +96,7 @@ private:
    string m_commandsFile;
    string m_controlFile;
    bool m_mt5ResendPending;
+   bool m_requestComplete;
    CJAVal m_cabin_command;
    int anum ;
    bool xFirst;
@@ -266,6 +268,8 @@ private:
          case STATE_ACK_SENDING:
             if(event == EVENT_ACK_OK)
                nextState = STATE_ACKNOWLEDGED;
+            else if(event == EVENT_ACK_CONTINUE)
+               nextState = STATE_PROCESSING;
             else if(event == EVENT_ACK_FAILED ||
                     event == EVENT_NETWORK_ERROR)
                nextState = STATE_ACK_SENDING;
@@ -510,17 +514,25 @@ private:
          }
       }
    
-      // این دو وضعیت حتماً به پاسخ نهایی ذخیره‌شده نیاز دارند.
-      if(state == STATE_RESPONSE_RECEIVED ||
-         state == STATE_ACK_SENDING)
+      // RESPONSE_RECEIVED به پاسخ ذخیره‌شده نیاز دارد.
+      if(state == STATE_RESPONSE_RECEIVED && !hasResponse)
       {
-         if(!hasResponse)
-         {
-            Print("[GATEWAY] Recovery failed: m_response file is missing.");
-            return false;
-         }
+         Print("[GATEWAY] Recovery failed: m_response file is missing.");
+         return false;
       }
-   
+
+      // ACK غیرنهایی پذیرفته شده، اما ترمینال پیش از ثبت
+      // PROCESSING متوقف شده است؛ پاسخ قبلی دیگر وجود ندارد.
+      if(state == STATE_ACK_SENDING && !hasResponse)
+      {
+         if(!GatewaySaveState("PROCESSING"))
+            return false;
+
+         state = STATE_PROCESSING;
+
+         Print("[GATEWAY] Recovery: non-final ACK continues with PROCESSING.");
+      }
+
       // اگر state گم شده یا IDLE است ولی درخواست وجود دارد،
       // همان درخواست قبلی باید دوباره ارسال شود.
       if(state == STATE_IDLE && hasRequest)
@@ -1181,6 +1193,7 @@ private:
    
    bool GatewaySendAck()
    {
+      m_requestComplete = false;
       string responseId;
    
       if(!GatewayGetSavedResponseId(
@@ -1225,7 +1238,10 @@ private:
          return false;
       }
    
-      Print("[GATEWAY] ACKNOWLEDGED. response_id=", responseId);
+      m_requestComplete = ackJson["request_complete"].ToBool();
+
+      Print("[GATEWAY] ACKNOWLEDGED. response_id=", responseId,
+            " request_complete=", m_requestComplete);
       return true;
    }
    
@@ -2014,11 +2030,38 @@ private:
       // ارسال ACK
       if(nextState == STATE_ACK_SENDING)
       {
-         if(GatewaySendAck())
-            actionEvent = EVENT_ACK_OK;
-         else
+         if(!GatewaySendAck())
+         {
             actionEvent = EVENT_ACK_FAILED;
-   
+            return true;
+         }
+
+         if(m_requestComplete)
+         {
+            actionEvent = EVENT_ACK_OK;
+            return true;
+         }
+
+         // ACK غیرنهایی: پاسخ قبلی پاک می‌شود.
+         // فایل درخواست و request_id حفظ می‌شوند.
+         string receivedFile =
+            m_receivedDir + "/" + m_requestId + ".json";
+
+         if(FileIsExist(m_responseFile, FILE_COMMON) &&
+            !FileDelete(m_responseFile, FILE_COMMON))
+         {
+            Print("[GATEWAY] Cannot delete previous response file.");
+            return false;
+         }
+
+         if(FileIsExist(receivedFile, FILE_COMMON) &&
+            !FileDelete(receivedFile, FILE_COMMON))
+         {
+            Print("[GATEWAY] Cannot delete previous received file.");
+            return false;
+         }
+
+         actionEvent = EVENT_ACK_CONTINUE;
          return true;
       }
    
@@ -2412,6 +2455,7 @@ public:
       m_commandsFile = m_commandsDir + "/commands.json";
       m_controlFile = m_controlDir + "/control.json";
       m_mt5ResendPending = false;
+      m_requestComplete = false;
       anum = 0 ;
       
 

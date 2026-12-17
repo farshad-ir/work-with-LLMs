@@ -738,6 +738,92 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
 
 
 
+        # FINISHED: submit the complete debate report to translator
+        # and deliver cooked.md as the first MT5 delivery stage.
+        if (
+            success
+            and isinstance(mads_result, dict)
+            and mads_result.get("status") == "FINISHED"
+        ):
+            try:
+                raw_report = mads_result.get("debate_report")
+                if not isinstance(raw_report, str) or not raw_report.strip():
+                    raise ValueError("FINISHED debate report is empty.")
+
+                translation_job_id = submit_content("debate_report.md", raw_report)
+                cooking_result = process_next_job(translation_job_id)
+
+                if not isinstance(cooking_result, dict) or cooking_result.get("status") != "COOKED":
+                    raise RuntimeError(f"Translation cooking failed: {cooking_result}")
+
+                cooked_path = BASE_DIR / "app" / "translations" / translation_job_id / "cooked.md"
+                if not cooked_path.is_file():
+                    raise FileNotFoundError(cooked_path)
+
+                cooked_content = cooked_path.read_text(encoding="utf-8")
+                if not cooked_content.strip():
+                    raise ValueError("cooked.md is empty.")
+
+                response = {
+                    "protocol": "mt5-gateway",
+                    "version": 1,
+                    "message_type": "POLL_RESULT",
+                    "client_id": client_id,
+                    "request_id": request_id,
+                    "status": "COMPLETED",
+                    "response_id": secrets.token_hex(16),
+                    "created_at": _now(),
+                    "payload": {
+                        "delivery_stage": 1,
+                        "document_type": "cooked",
+                        "translation_job_id": translation_job_id,
+                        "content": cooked_content,
+                    },
+                }
+
+                response_json = json.dumps(
+                    response, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False,
+                )
+
+                conn = _connect()
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.execute(
+                        """
+                        UPDATE mt5_delivery_requests
+                        SET status = 'COMPLETED',
+                            response_id = ?,
+                            response_json = ?,
+                            delivery_stage = 1,
+                            translation_job_id = ?
+                        WHERE client_id = ?
+                          AND request_id = ?
+                          AND status = 'PROCESSING'
+                          AND response_json IS NULL
+                        """,
+                        (
+                            response["response_id"], response_json,
+                            translation_job_id, client_id, request_id,
+                        ),
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+                finally:
+                    conn.close()
+
+                return response
+
+            except Exception as exc:
+                success = False
+                response_payload = {
+                    "error": "FINISHED translation preparation failed.",
+                    "error_type": type(exc).__name__,
+                    "details": str(exc)[:1000],
+                }
+
         response_payload = {
             "operations": operation_results,
             "mads": mads_result,
