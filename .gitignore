@@ -21,3 +21,4 @@ logs/
 *.bak
 *.bak-*
 app/translation.db
+app/translations/

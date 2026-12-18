@@ -2,6 +2,11 @@ import hashlib
 import json
 import sqlite3
 import secrets
+from app.debate_translator import (
+    submit_content,
+    process_next_job,
+    resume_translation_job,
+)
 
 from app.mt5_sqlite import (
     execute_command,
@@ -533,6 +538,61 @@ def _is_mt5_cancel_requested(client_id, request_id):
     finally:
         conn.close()
 
+def _run_local_debate_translation(debate_report):
+    """Create debate translation artifacts locally; never publish them to MT5."""
+
+    if not isinstance(debate_report, str) or not debate_report.strip():
+        raise ValueError("FINISHED debate report is empty.")
+
+    job_id = submit_content("debate_report.md", debate_report)
+
+    cooking_result = process_next_job(job_id)
+    if (
+        not isinstance(cooking_result, dict)
+        or cooking_result.get("status") != "COOKED"
+    ):
+        raise RuntimeError(
+            f"Translation cooking failed: {cooking_result}"
+        )
+
+    output_dir = BASE_DIR / "app" / "translations" / job_id
+
+    cooked_path = output_dir / "cooked.md"
+    if not cooked_path.is_file() or not cooked_path.read_text(
+        encoding="utf-8"
+    ).strip():
+        raise ValueError("cooked.md is missing or empty.")
+
+    translation_result = resume_translation_job(job_id)
+    if (
+        not isinstance(translation_result, dict)
+        or translation_result.get("status") != "COMPLETED"
+    ):
+        raise RuntimeError(
+            f"Translation failed: {translation_result}"
+        )
+
+    expected_files = (
+        "cooked.md",
+        "debate_theory.md",
+        "room_log.md",
+    )
+
+    for filename in expected_files:
+        artifact_path = output_dir / filename
+        if not artifact_path.is_file():
+            raise FileNotFoundError(artifact_path)
+        if not artifact_path.read_text(encoding="utf-8").strip():
+            raise ValueError(f"{filename} is empty.")
+
+    return {
+        "job_id": job_id,
+        "status": "COMPLETED",
+        "output_dir": str(output_dir),
+        "files": list(expected_files),
+    }
+
+
 def process_mt5_request(client_id, request_id, allow_processing=False):
 
     conn = _connect()
@@ -726,6 +786,45 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
                         "error": str(exc)[:1000],
                     }
 
+
+        # Generate translation artifacts locally after a finished debate.
+        # This is independent of MT5 response delivery and ACK.
+        if (
+            success
+            and isinstance(mads_result, dict)
+            and mads_result.get("status") == "FINISHED"
+        ):
+            try:
+                artifact_result = _run_local_debate_translation(
+                    mads_result.get("debate_report")
+                )
+
+                # Attach the selected final translation to the normal MT5 payload.
+                theory_path = (
+                    Path(artifact_result["output_dir"])
+                    / "debate_theory.md"
+                )
+                debate_theory_text = theory_path.read_text(
+                    encoding="utf-8"
+                ).strip()
+
+                if not debate_theory_text:
+                    raise ValueError("debate_theory.md is empty.")
+
+                mads_result["debate_theory"] = debate_theory_text
+
+                mads_result["debate_report"] = debate_theory_text
+                print(
+                    "[DEBATE_TRANSLATOR] Artifacts generated and "
+                    "debate_theory attached to MT5 response: "
+                    f"{artifact_result}"
+                )
+            except Exception as exc:
+                # Translation failure must not change the normal MT5 response.
+                print(
+                    "[DEBATE_TRANSLATOR] Artifact generation failed: "
+                    f"{type(exc).__name__}: {exc}"
+                )
 
 
         response_payload = {
