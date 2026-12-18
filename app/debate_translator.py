@@ -37,7 +37,7 @@ DB_PATH = BASE_DIR / "translation.db"
 POLL_INTERVAL = 2
 # Installation test: translate only the first batch with bot1.
 # Set to False for normal full translation.
-TEST_FIRST_BATCH = True
+TEST_FIRST_BATCH = False
 
 # ============================================================
 # HELPERS
