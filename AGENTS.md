@@ -1,257 +1,662 @@
 # AGENTS.md
+# Translation Monitor and Resume Integration
 
-# Mission: Selective Extraction of Six-Stage Translation File Generation
+## 1. هدف پروژه
 
-## 1. Target Branches
+هدف این مرحله، تکمیل سیستم نظارت بر ترجمه (Translation Monitor) و فراهم‌کردن امکان Resume کردن ترجمه‌های متوقف‌شده است.
 
-- **Source branch B:** `fix/debate-ongoing`
-- **Source commit:** `88f394c689b31ba71894ec6bbb3505d09e47857d`
-- **Target branch A/C:** `test/debate-translator-1022c51`
-- **Target baseline commit:** `1022c51`
+این کار بین دو مخزن مستقل انجام می‌شود:
 
-Branches A and C are identical for this task.
+### Repository A — Python / LLM
 
-The objective is to extract the useful translation and file-generation functionality from B and integrate it into A/C without importing unrelated or harmful changes.
+`farshad-ir/work-with-LLMs`
 
-## 2. Primary Objective
+مسئولیت‌ها:
+- اجرای فرایند ترجمه
+- مدیریت Jobها و Segmentها
+- نگهداری دیتابیس ترجمه
+- اجرای Translation Runner
+- مدیریت Gateway
+- دریافت فرمان‌های کابین
+- اجرای Resume
+- ارسال نتیجهٔ فرمان‌ها به Gateway
+- نمایش نتیجهٔ Resume در کابین Python
 
-After a debate finishes successfully (`FINISHED`), the system must automatically run the translation workflow and generate three output files:
+### Repository B — Laravel Website
 
-1. `cooked.md`
-2. `debate_theory.md`
-3. `room_log.md`
+`farshad-ir/rezvan-international-website`
 
-The workflow must use the existing translation infrastructure, including:
+مسئولیت‌ها:
+- ارائهٔ صفحهٔ Translation Monitor
+- نمایش وضعیت واقعی ترجمه
+- نمایش میزان پیشرفت
+- نمایش وضعیت فعالیت سیستم
+- نمایش هشدار توقف پیشرفت
 
-- `submit_content`
-- `process_next_job`
+**مرز مسئولیت‌ها را حفظ کنید.** Laravel مسئول اجرای Resume نیست. کابین Python نیز نباید منطق نمایش صفحهٔ وب را بر عهده بگیرد.
 
-The generated files must be saved in their designated local output locations.
+---
 
-**The files must be generated, not delivered to MT5.**
+## 2. اصل مهم: بررسی کد موجود قبل از هر تغییری
 
-## 3. Critical Architectural Decision: No MT5 Delivery
+پیش از پیاده‌سازی، هر دو مخزن را بررسی کنید.
 
-The three generated files must NOT be transmitted to MT5.
+- کدهای موجود را مطالعه کنید.
+- از ساختن کلاس، مسیر، فایل یا پروتکل موازی خودداری کنید.
+- از معماری و سازوکارهای موجود استفاده کنید.
+- هیچ قابلیت موجودی را بدون دلیل حذف یا بازنویسی نکنید.
+- تغییرات را محدود به نیازهای همین پروژه نگه دارید.
 
-Specifically:
+در صورت اختلاف میان این سند و ساختار واقعی کد، ابتدا ساختار موجود را بررسی و اختلاف را مشخص کنید. نام فایل یا کلاس جدید را صرفاً بر اساس حدس انتخاب نکنید.
 
-- Do not implement first-stage delivery of `cooked.md`.
-- Do not implement second-stage delivery of `debate_theory.md`.
-- Do not implement third-stage delivery of `room_log.md`.
-- Do not wait for MT5 acknowledgements before generating subsequent files.
-- Do not introduce a new three-stage ACK mechanism.
-- Do not make file generation dependent on MT5 communication.
+---
 
-The three files are independent local outputs of the translation workflow.
+# PART I — TRANSLATION MONITOR
 
-The objective is file generation, not file transmission.
+## 3. منبع حقیقت و رفتار مانیتور
 
-## 4. Preserve Existing ACK Functionality
+منبع حقیقت برای رفتار مانیتور، فایل زیر در Repository A است:
 
-The ACK functionality already present in branch A/C is considered valid and must remain intact.
+`work-with-LLMs/scripts/translation_monitor.py`
 
-Mandatory rules:
+این فایل باید مرجع پیاده‌سازی معادل در Laravel باشد.
 
-- Do not replace the existing ACK implementation.
-- Do not modify its protocol or semantics.
-- Do not import ACK-related changes from branch B.
-- Do not introduce additional ACK states or stages for the three generated files.
-- Keep translation file generation independent of the existing MT5 ACK mechanism.
+### تنظیمات زمانی
 
-Any source-code change that affects existing ACK behavior must be treated as a regression unless explicitly authorized.
+مقادیر پیش‌فرض موجود در Python:
 
-## 5. Required Workflow
+- Refresh interval: پنج ثانیه
+- Inactivity threshold: صدوهشتاد ثانیه، معادل سه دقیقه
 
-The intended workflow is:
+این مقادیر در Python از طریق آرگومان‌های `--interval` و `--stale` قابل تنظیم‌اند.
 
-1. The debate completes successfully.
-2. The system recognizes the `FINISHED` result.
-3. The final debate report is passed to the translation subsystem.
-4. `submit_content` creates the translation job.
-5. `process_next_job` processes the job.
-6. The translation workflow generates and saves `cooked.md`.
-7. The workflow generates and saves `debate_theory.md`.
-8. The workflow generates and saves `room_log.md`.
-9. The job reaches an appropriate successful terminal state.
+در پیاده‌سازی Laravel نیز مقادیر باید قابل تنظیم باشند و پیش‌فرض‌های فوق حفظ شوند.
 
-The implementation must ensure that all three files are generated as part of the workflow.
+### منطق انتخاب Job
 
-There must be no MT5 delivery or ACK dependency between these steps.
+مانیتور ابتدا آخرین Job فعال را انتخاب می‌کند:
 
-## 6. Selective Extraction from Branch B
+```sql
+WHERE status IN ('TRANSLATING', 'PROCESSING')
+ORDER BY updated_at DESC
+LIMIT 1
+```
 
-Branch B contains both useful functionality and changes that must not be imported.
+اگر Job فعالی وجود نداشته باشد، آخرین Job ایجادشده انتخاب می‌شود:
 
-Extract only the code necessary for:
+```sql
+ORDER BY created_at DESC
+LIMIT 1
+```
 
-- Detecting successful debate completion.
-- Passing the completed debate report to the translator.
-- Creating and processing translation jobs.
-- Generating all three output files.
-- Saving the generated files correctly.
-- Reporting translation success or failure.
+بنابراین:
 
-Do not blindly merge the complete differences between B and A/C.
+- اگر ترجمه در حال اجرا باشد، همان Job نمایش داده می‌شود.
+- اگر هیچ ترجمه‌ای در حال اجرا نباشد، آخرین Job نمایش داده می‌شود.
+- اگر آخرین Job تکمیل شده باشد، درصد پیشرفت آن باید ۱۰۰ درصد نمایش داده شود.
+- نبود Job فعال به معنی نبود اطلاعات برای نمایش نیست.
 
-Do not copy the entire versions of `app/main.py` or `app/mt5_delivery.py` without examining individual changes.
+### محاسبهٔ Progress
 
-Every imported change must have a clear relationship to the primary objective.
+مبنای محاسبه، تعداد Segmentهای واقعی دیتابیس است.
 
-## 7. Files and Components to Examine
+```sql
+COUNT(*) 
+```
 
-Inspect relevant code in:
+برای تعداد کل Segmentها.
 
-- `app/main.py`
-- `app/mads_orchestrator.py`
-- `app/debate_translator.py`
-- `app/mt5_delivery.py`
-- Any translation, storage, or output-management modules used by these components.
+تعداد Segmentهای ترجمه‌شده فقط با این شرط محاسبه می‌شود:
 
-Identify the exact execution path from debate completion to translation job creation and final file generation.
+```sql
+status = 'TRANSLATED'
+AND translated_text IS NOT NULL
+```
 
-Avoid unnecessary refactoring.
+فرمول:
 
-## 8. Failure Handling
+```text
+progress = translated_segments / total_segments * 100
+```
 
-The implementation must not silently report success when file generation fails.
+اگر تعداد کل صفر باشد، درصد صفر است.
 
-For each generated file:
+آخرین Segment ترجمه‌شده نیز از بیشترین `sequence` در میان Segmentهای ترجمه‌شده به دست می‌آید.
 
-- Verify that generation completed.
-- Verify that the output was saved successfully.
-- Record meaningful errors if generation or saving fails.
+Progress نباید از روی تعداد درخواست‌های ارسالی، شمارندهٔ حافظه یا وضعیت ظاهری Runner تخمین زده شود.
 
-A job must not be marked successfully completed unless all three required files have been generated and saved.
+### Model Activity
 
-Failure handling must not introduce MT5 delivery dependencies.
+فعالیت مدل‌ها باید با `model_key` گروه‌بندی شود.
 
-## 9. Implementation Constraints
+مقادیر NULL به نام `UNKNOWN` تبدیل شوند.
 
-- Preserve existing behavior outside the scope of this task.
-- Avoid unrelated cleanup and refactoring.
-- Do not modify the existing ACK protocol.
-- Do not introduce new delivery stages.
-- Do not send the generated files to MT5.
-- Do not remove existing functionality without explicit authorization.
-- Prefer small, reviewable changes.
-- Explain the purpose of each modified file.
+مانیتور باید اطلاعات فعالیت مدل‌ها را از دادهٔ واقعی استخراج کند؛ نه اینکه از روی تعداد Segmentها فعالیت مدل را حدس بزند.
 
-## 10. Verification and Acceptance Criteria
+---
 
-The task is complete only when all of the following are verified:
+## 4. تشخیص توقف پیشرفت
 
-1. A successfully finished debate triggers the translation workflow.
-2. The translation job is created through the existing `submit_content` mechanism.
-3. The job is processed through `process_next_job`.
-4. `cooked.md` is generated and saved.
-5. `debate_theory.md` is generated and saved.
-6. `room_log.md` is generated and saved.
-7. No generated file is transmitted to MT5.
-8. No new ACK is requested or required for these files.
-9. Existing ACK behavior in A/C remains unchanged.
-10. Translation failures are reported accurately.
-11. Existing unrelated debate and translation functionality continues to work.
+در Python، تشخیص توقف بر اساس تغییر تعداد Segmentهای ترجمه‌شده انجام می‌شود، نه صرفاً تغییر `updated_at`.
 
-## 11. Working Procedure
+منطق:
 
-Proceed in the following order:
+1. هنگام شروع مانیتور، زمان آخرین پیشرفت ثبت می‌شود.
+2. در هر نوبت بررسی، تعداد Segmentهای ترجمه‌شده خوانده می‌شود.
+3. اگر این تعداد تغییر کند، زمان آخرین پیشرفت مجدداً تنظیم می‌شود.
+4. اگر تعداد تغییر نکند، زمان بی‌فعالیتی افزایش می‌یابد.
+5. اگر Job در وضعیت `TRANSLATING` باشد و زمان بی‌فعالیتی به ۱۸۰ ثانیه برسد، هشدار توقف صادر می‌شود.
 
-### Phase 1 — Analysis
+پیام هشدار:
 
-Compare B with A/C.
+`TRANSLATION PROGRESS HAS STOPPED.`
 
-Identify the exact source changes responsible for the six-stage workflow and separate:
+در ادامه باید کاربر به بررسی خطاهای Provider و Model و در صورت نیاز Resume دستی هدایت شود.
 
-- File-generation logic.
-- Translation orchestration.
-- MT5 transmission logic.
-- ACK logic.
+نکتهٔ مهم: رفتار فعلی Python هشدار Stale را برای وضعیت `TRANSLATING` اعمال می‌کند، نه `PROCESSING`. این تفاوت باید هنگام بازتولید رفتار حفظ شود و بدون بررسی مستقل تغییر نکند.
 
-Produce a clear list of the code that must be extracted and the code that must be excluded.
+---
 
-Do not modify code during this phase.
+## 5. وضعیت‌های پایانی Job
 
-### Phase 2 — Selective Implementation
+### COMPLETED
 
-After the extraction plan is reviewed and authorized:
+- Job با موفقیت تمام شده است.
+- مانیتور باید وضعیت تکمیل موفق را نمایش دهد.
+- Progress بر اساس دادهٔ واقعی Segmentها محاسبه شود.
+- مانیتور می‌تواند چرخهٔ بررسی را متوقف کند.
 
-- Integrate the required translation orchestration.
-- Integrate generation of all three files.
-- Remove or bypass the MT5 delivery path for these generated files.
-- Preserve the existing ACK implementation in A/C.
+### FAILED
 
-### Phase 3 — Verification
+- Job ناموفق شده است.
+- وضعیت FAILED نمایش داده شود.
+- نیاز به Resume یا بررسی دستی مشخص باشد.
+- مانیتور نباید خودش Job را Resume کند.
 
-Run the relevant tests and perform a real workflow test.
+### TRANSLATING و PROCESSING
 
-Verify the existence and contents of all three output files.
+این وضعیت‌ها باید به‌عنوان وضعیت‌های فعال شناخته شوند.
 
-Verify that no MT5 delivery or additional ACK is triggered.
+در نبود تغییر Progress، رفتار هشدار مطابق منطق بخش قبل باشد.
 
-Report the exact files changed and the test results.
+---
 
-## 12. Final Principle
+# PART II — REPOSITORY B: LARAVEL TRANSLATION MONITOR
 
-**Extract the six-stage file-generation capability from B, not its three-stage MT5 delivery and ACK mechanism.**
+## 6. کدهای موجود Laravel که باید بررسی شوند
 
-The final system must generate and save:
+در Repository B، شاخهٔ `master` بررسی شده و فایل‌های زیر شناسایی شده‌اند:
 
-- `cooked.md`
-- `debate_theory.md`
-- `room_log.md`
+### 6.1 Routeهای موجود
 
-All three files must remain local outputs of the translation workflow.
+فایل:
 
-Existing ACK functionality in A/C must remain untouched.
+`routes/web.php`
 
+Routeهای فعلی مربوط به Model Usage Log:
 
-## 13. Automated Changes, Patches, and Recovery Policy
+```php
+Route::get('/ModelUsageLog.php', [ModelUsageLogController::class, 'index'])
+    ->name('model-usage-log');
 
-### Automated Modification
+Route::get('/ModelUsageLog.php/stream', [ModelUsageLogController::class, 'stream'])
+    ->name('model-usage-log.stream');
+```
 
-Code changes should be applied through explicit shell commands and automatically generated patches whenever practical.
+این Routeها داخل Middleware احراز هویت قرار دارند.
 
-The agent must:
+### 6.2 Controller موجود
 
-1. Inspect the current Git status and branch before modifying files.
-2. Generate focused patches rather than blindly replacing entire files.
-3. Validate patches with `git apply --check` before applying them.
-4. Review the resulting diff immediately after applying a patch.
-5. Run relevant tests after each meaningful change.
-6. Keep changes small enough to identify and reverse individual mistakes.
+فایل:
 
-### Safe Experimental Branch
+`app/Http/Controllers/ModelUsageLogController.php`
 
-The authorized working branch for this task is:
+کلاس:
 
-`test/debate-translator-1022c51`
+`ModelUsageLogController`
 
-This is an experimental branch. Its known baseline is commit:
+متدهای موجود:
 
-`1022c51`
+- `index()`
+- `stream()`
+- `flushOutput()`
 
-As long as work remains on this experimental branch, a hard reset to the verified baseline is an available recovery mechanism if an automated patch or modification causes an unacceptable result.
+وظیفهٔ فعلی این Controller نمایش و ارسال زندهٔ فایل Gateway log است.
 
-### Hard Reset Recovery
+متد `index()` این View را باز می‌کند:
 
-If a patch is incorrect or causes unexpected damage:
+`resources/views/model-usage-log.blade.php`
 
-1. Stop further modifications.
-2. Inspect `git status` and the current commit.
-3. Identify the verified recovery commit.
-4. Confirm that no valuable uncommitted work needs preservation.
-5. Use `git reset --hard 1022c51` only when recovery to that baseline is explicitly intended and authorized.
-6. Verify the resulting branch, commit, and working-tree status.
+متد `stream()` فایل لاگ زیر را می‌خواند:
 
-**Important:** A hard reset destroys uncommitted changes to tracked files. Untracked files are not removed by `git reset --hard` and must be inspected separately.
+`/home/yhkcinki/apps/work-with-LLMs/logs/gateway.log`
 
-### Branch Protection
+و از طریق Server-Sent Events تغییرات آن را ارسال می‌کند.
 
-The recovery permission described above applies only to the experimental branch `test/debate-translator-1022c51`.
+**این Controller در حال حاضر Translation Monitor نیست.**
 
-Never use hard reset, force push, or destructive recovery commands on other branches without explicit authorization.
+نباید منطق محاسبهٔ Progress و خواندن Jobها بدون بررسی معماری به این Controller تحمیل شود.
 
-### Operating Principle
+### 6.3 View موجود Model Usage Log
 
-Automated patches are acceptable because the experimental branch provides a controlled recovery path. However, the existence of that recovery path is not permission to make careless changes. Every patch must still be focused, validated, and reviewed.
+فایل:
+
+`resources/views/model-usage-log.blade.php`
+
+این View:
+- اتصال SSE برقرار می‌کند.
+- رویداد `snapshot` را دریافت می‌کند.
+- سطرهای لاگ را نمایش می‌دهد.
+- وضعیت اتصال را نشان می‌دهد.
+- خطاهای دریافت لاگ را نمایش می‌دهد.
+
+این صفحه با Translation Monitor متفاوت است و نباید با آن اشتباه گرفته شود.
+
+---
+
+## 7. Translation Monitor Frontend موجود
+
+در سابقهٔ توسعه، صفحه‌ای با نام زیر برای Translation Monitor معرفی شده است:
+
+`resources/views/translation-monitor.blade.php`
+
+همچنین Route زیر قبلاً مطرح شده است:
+
+```php
+Route::get('/TranslationMonitor', function () {
+    return view('translation-monitor');
+})->name('translation-monitor');
+```
+
+اما در بررسی شاخه‌های فعلی مخزن، این View و Route در نسخه‌های قابل مشاهده پیدا نشده‌اند.
+
+بنابراین:
+
+1. ابتدا شاخه و نسخهٔ کاری واقعی را بررسی کنید.
+2. اگر Frontend موجود است، همان را حفظ و به دادهٔ واقعی متصل کنید.
+3. اگر فایل وجود ندارد، آن را به‌عنوان جزء مفقود گزارش کنید.
+4. فقط در صورت تأیید نبود Frontend در نسخهٔ هدف، صفحهٔ موردنیاز را در همان ساختار پروژه ایجاد کنید.
+5. به هیچ عنوان یک Translation Monitor دوم در کنار صفحهٔ موجود نسازید.
+
+هدف، تکمیل Frontend موجود است؛ نه تولید دو صفحهٔ مستقل برای یک قابلیت.
+
+---
+
+## 8. معماری پیشنهادی Controller و Data Access در Laravel
+
+ابتدا ساختار واقعی پروژه را بررسی کنید.
+
+پیاده‌سازی Translation Monitor باید مسئولیت‌های زیر را پوشش دهد:
+
+### 8.1 Controller
+
+Controller مربوط به Translation Monitor باید:
+
+- صفحهٔ مانیتور را ارائه کند.
+- اطلاعات آخرین Job را دریافت کند.
+- تعداد کل Segmentها را استخراج کند.
+- تعداد Segmentهای ترجمه‌شده را استخراج کند.
+- Progress را محاسبه کند.
+- وضعیت Job را ارائه کند.
+- زمان آخرین پیشرفت را ارائه کند.
+- فعالیت مدل‌ها را ارائه کند.
+- در صورت نیاز، دادهٔ به‌روز را از طریق endpoint مانیتور ارسال کند.
+
+نام Controller باید با ساختار واقعی پروژه و نام‌گذاری موجود هماهنگ باشد.
+
+`ModelUsageLogController` را صرفاً به دلیل وجود آن به Controller مانیتور تبدیل نکنید.
+
+### 8.2 Data Access
+
+داده‌ها باید از منبع واقعی دیتابیس ترجمه در Repository A استخراج شوند.
+
+پیش از پیاده‌سازی، موارد زیر مشخص شوند:
+
+- محل واقعی دیتابیس
+- نوع دیتابیس
+- نحوهٔ دسترسی Laravel به آن
+- نام جدول Jobها
+- نام جدول Segmentها
+- ارتباط Job و Segment
+- نوع و قالب ستون‌های زمان
+- فیلدهای مربوط به Model Activity
+
+اگر Laravel و Python به یک فایل SQLite مشترک دسترسی دارند، نحوهٔ دسترسی هم‌زمان و محدودیت‌های آن بررسی شود.
+
+اگر دیتابیس روی سرور دیگری است، از روش ارتباطی موجود و امن پروژه استفاده شود.
+
+از ساخت دیتابیس دوم یا کپی‌کردن داده‌ها بدون ضرورت خودداری شود.
+
+### 8.3 Endpoint و به‌روزرسانی
+
+روش فعلی Frontend برای دریافت داده بررسی شود.
+
+اگر ساختار موجود SSE دارد و برای مانیتور مناسب است، همان الگو توسعه یابد.
+
+در غیر این صورت Polling با فاصلهٔ پنج ثانیه استفاده شود.
+
+در هر دو روش:
+
+- داده باید از منبع واقعی خوانده شود.
+- قطع اتصال نباید موجب توقف سرویس ترجمه شود.
+- خطای دریافت اطلاعات باید قابل تشخیص باشد.
+- ارتباط مجدد باید امکان‌پذیر باشد.
+- پاسخ‌ها باید ساختار ثابت و قابل پیش‌بینی داشته باشند.
+
+### 8.4 اطلاعات لازم برای نمایش
+
+حداقل اطلاعات صفحه:
+
+- Job ID
+- وضعیت Job
+- تعداد کل Segmentها
+- تعداد ترجمه‌شده‌ها
+- درصد Progress
+- آخرین Segment ترجمه‌شده
+- آخرین زمان پیشرفت
+- مدت زمان بی‌فعالیتی
+- فعالیت مدل‌ها
+- وضعیت اتصال به منبع داده
+- هشدار توقف پیشرفت
+
+### 8.5 نمایش آخرین ترجمه
+
+اگر بات‌ها فعال هستند ولی ترجمه‌ای در حال اجرا نیست:
+
+- آخرین Job نمایش داده شود.
+- اگر تمام Segmentهای آن ترجمه شده‌اند، Progress برابر ۱۰۰ درصد باشد.
+- وضعیت تکمیل به‌درستی مشخص شود.
+- نبود Job فعال نباید باعث خالی‌شدن صفحه شود.
+
+---
+
+# PART III — PYTHON CABIN AND RESUME
+
+## 9. محل واقعی کابین
+
+کابین موردنظر این پروژه، برنامهٔ دسکتاپ Python مبتنی بر Tkinter در Repository A است.
+
+فایل:
+
+`tests/log/MT5_Cabin.py`
+
+این کابین را با Frontend وب Laravel اشتباه نگیرید.
+
+کابین باید از سازوکارهای فعلی Gateway و JSON Viewer استفاده کند.
+
+---
+
+## 10. اضافه‌کردن RESUME به Dropdown
+
+در کابین Python، فهرست Command Type باید گزینهٔ زیر را بپذیرد:
+
+`RESUME`
+
+کاربر باید بتواند Job موردنظر را مشخص کند.
+
+ساختار درخواست باید با پروتکل فعلی Gateway هماهنگ باشد.
+
+پیش از پیاده‌سازی:
+- نحوهٔ ساخت Command در کابین را بررسی کنید.
+- فایل `Gateway/commands/commands.json` را بررسی کنید.
+- ساختار فرمان‌های فعلی را حفظ کنید.
+- قرارداد JSON و شناسهٔ درخواست را بررسی کنید.
+- از ساخت پروتکل موازی خودداری کنید.
+
+Resume باید به Job مشخص مربوط باشد؛ نه اینکه بدون تعیین Job، آخرین Job به‌صورت مبهم انتخاب شود.
+
+---
+
+## 11. سیاست قطعی اجرای Resume
+
+این سیاست تأیید شده است و باید دقیقاً اجرا شود.
+
+### مرحله اول: توقف پردازش قبلی
+
+هنگامی که درخواست RESUME دریافت شد، ابتدا باید تلاش شود پردازش قبلی همان Job متوقف شود.
+
+### مرحله دوم: حداکثر تلاش برای Stop
+
+- حداکثر پنج تلاش انجام شود.
+- فاصلهٔ میان تلاش‌ها پنج ثانیه باشد.
+- در هر تلاش، وضعیت واقعی توقف بررسی شود.
+- صرف ارسال فرمان Stop به معنی توقف موفق نیست.
+- توقف باید تأیید شود.
+
+### مرحله سوم: اگر Stop تأیید نشد
+
+اگر بعد از پنج تلاش، توقف پردازش قبلی تأیید نشد:
+
+1. عملیات Resume ناموفق اعلام شود.
+2. هیچ وضعیت Job در دیتابیس تغییر نکند.
+3. Job نباید به FAILED تغییر کند.
+4. هیچ پردازش جدیدی اجرا نشود.
+5. Resume نباید وارد حلقهٔ Retry بی‌پایان شود.
+6. سرور نباید خودکار Restart شود.
+7. نتیجهٔ شکست باید به کابین Python برگردد.
+8. کاربر می‌تواند سرویس را خودش بررسی یا Restart کند و بعداً دوباره Resume را اجرا کند.
+
+پیام پیشنهادی:
+
+«Resume انجام نشد. پردازش قبلی متوقف نشد. هیچ تغییری در وضعیت Job ایجاد نشده و پردازش جدیدی آغاز نشده است. پس از بررسی یا Restart سرویس، می‌توانید دوباره از کابین Resume را امتحان کنید.»
+
+### مرحله چهارم: اگر Stop تأیید شد
+
+فقط در صورت تأیید واقعی توقف:
+
+1. وضعیت Job قبلی به FAILED تغییر کند.
+2. سپس تابع زیر اجرا شود:
+
+```python
+resume_translation_job(job_id)
+```
+
+3. شروع واقعی پردازش جدید تأیید شود.
+4. نتیجهٔ موفق به کابین ارسال شود.
+
+اعلام موفقیت صرفاً به دلیل پذیرفته‌شدن درخواست یا قرارگرفتن آن در صف مجاز نیست.
+
+---
+
+## 12. مدیریت خطا و وضعیت‌های بینابینی Resume
+
+Resume باید در برابر شرایط زیر مقاوم باشد:
+
+- پردازش قبلی از قبل متوقف شده باشد.
+- شناسهٔ Job نامعتبر باشد.
+- Job در وضعیت غیرقابل Resume باشد.
+- ارتباط با سرویس برقرار نشود.
+- Stop ارسال شود اما تأیید نشود.
+- اجرای `resume_translation_job` با خطا مواجه شود.
+- پردازش جدید شروع نشود.
+- نتیجه در مسیر Gateway قابل تحویل نباشد.
+
+در همهٔ این شرایط، نتیجه باید قابل تشخیص و دارای شناسهٔ درخواست باشد.
+
+هیچ خطایی نباید باعث شود بدون تأیید توقف پردازش قبلی، پردازش جدید آغاز شود.
+
+در صورت شکست اجرای تابع Resume پس از Stop موفق، خطا باید به‌صورت شفاف گزارش شود و وضعیت دیتابیس مطابق منطق موجود و تراکنش‌های امن مدیریت شود.
+
+از تغییر وضعیت Job به‌صورت کورکورانه و بدون کنترل ترتیب عملیات خودداری شود.
+
+---
+
+# PART IV — RESULT DELIVERY TO PYTHON CABIN
+
+## 13. محل تحویل نتیجه
+
+نتیجهٔ Resume باید حتماً در مسیر زیر ذخیره شود:
+
+`Gateway/received/`
+
+این الزام قطعی است.
+
+نمایش نتیجه صرفاً در Laravel کافی نیست.
+
+Laravel Translation Monitor نباید جایگزین تحویل نتیجه به کابین شود.
+
+### 13.1 قالب نتیجه
+
+نتیجه باید JSON معتبر باشد و حداقل اطلاعات زیر را داشته باشد:
+
+- شناسهٔ درخواست
+- نوع عملیات
+- Job ID
+- موفق یا ناموفق بودن عملیات
+- پیام قابل نمایش به کاربر
+- وضعیت نهایی عملیات
+- جزئیات خطا، در صورت وجود
+- زمان ثبت نتیجه
+
+ساختار نمونه:
+
+```json
+{
+  "request_id": "request-id",
+  "operation": "RESUME",
+  "job_id": 123,
+  "success": false,
+  "status": "FAILED",
+  "message": "Resume انجام نشد. پردازش قبلی متوقف نشد.",
+  "error": {
+    "code": "PREVIOUS_PROCESS_NOT_STOPPED",
+    "message": "Previous process could not be stopped after five attempts."
+  },
+  "created_at": "2026-12-18T00:00:00Z"
+}
+```
+
+این نمونه صرفاً قرارداد مفهومی است؛ نام دقیق فیلدها باید با پروتکل واقعی Gateway هماهنگ شود.
+
+### 13.2 Correlation
+
+نتیجه باید به همان درخواست اولیه متصل باشد.
+
+- Request ID حفظ شود.
+- نتیجهٔ درخواست‌های مختلف با هم اشتباه نشود.
+- کابین بتواند نتیجهٔ مربوط به فرمان Resume خودش را پیدا کند.
+- فایل‌های قدیمی received نباید به‌جای نتیجهٔ جدید نمایش داده شوند.
+
+### 13.3 نمایش در JSON Viewer کابین
+
+پس از دریافت نتیجه:
+
+- کابین فایل JSON مربوط به درخواست را پیدا کند.
+- JSON با JSON Viewer موجود کابین باز شود.
+- ساختار کامل JSON قابل مشاهده باشد.
+- در صورت شکست، جزئیات خطا هم نمایش داده شود.
+
+از ساخت JSON Viewer دوم خودداری شود.
+
+### 13.4 پیام‌های کاربر در کابین
+
+در صورت موفقیت واقعی:
+
+`رسیوم موفق بود؛ ترجمه در حال اجرا است.`
+
+در صورت شکست:
+
+`رسیوم ناموفق بود؛ پس از بررسی وضعیت سرویس دوباره اجرا شود.`
+
+این پیام‌ها باید بر اساس نتیجهٔ واقعی Backend نمایش داده شوند، نه صرفاً پذیرفته‌شدن درخواست.
+
+---
+
+# PART V — TESTING AND ACCEPTANCE
+
+## 14. تست Translation Monitor
+
+موارد زیر باید آزمایش شوند:
+
+1. Job فعال با چند Segment ترجمه‌شده.
+2. Job فعال با Progress صفر.
+3. Job فعال با Progress میانی.
+4. Job تکمیل‌شده با Progress صددرصد.
+5. نبود Job فعال و وجود Job قبلی.
+6. نبود هیچ Job.
+7. عدم تغییر تعداد Segmentهای ترجمه‌شده.
+8. عبور از آستانهٔ ۱۸۰ ثانیه.
+9. تغییر Progress و Reset شدن زمان بی‌فعالیتی.
+10. فعالیت چند Model.
+11. Model با `model_key` خالی.
+12. خطای دسترسی به دیتابیس.
+13. قطع و وصل ارتباط مانیتور.
+
+نتایج باید با رفتار `scripts/translation_monitor.py` تطبیق داده شوند.
+
+## 15. تست Resume
+
+موارد زیر باید آزمایش شوند:
+
+1. Resume یک Job معتبر.
+2. Stop موفق در تلاش اول.
+3. Stop موفق در تلاش‌های بعدی.
+4. عدم توقف پس از پنج تلاش.
+5. عدم تغییر DB در صورت عدم تأیید Stop.
+6. عدم اجرای پردازش جدید در صورت عدم تأیید Stop.
+7. عدم Restart خودکار سرور.
+8. خطای تابع `resume_translation_job`.
+9. Job ID نامعتبر.
+10. نتیجهٔ موفق در `Gateway/received/`.
+11. نتیجهٔ ناموفق در `Gateway/received/`.
+12. نمایش JSON در JSON Viewer کابین.
+13. تطبیق Request ID درخواست و نتیجه.
+
+## 16. تست End-to-End
+
+سناریوی واقعی باید از ابتدا تا انتها اجرا شود:
+
+1. کاربر کابین Python را باز می‌کند.
+2. گزینهٔ RESUME را انتخاب می‌کند.
+3. Job ID را مشخص می‌کند.
+4. فرمان ارسال می‌شود.
+5. Backend پردازش قبلی را متوقف می‌کند.
+6. وضعیت Stop بررسی می‌شود.
+7. در صورت موفقیت، Job به FAILED تغییر می‌کند.
+8. `resume_translation_job(job_id)` اجرا می‌شود.
+9. نتیجهٔ واقعی اجرا مشخص می‌شود.
+10. JSON نتیجه در `Gateway/received/` ذخیره می‌شود.
+11. کابین همان JSON را دریافت می‌کند.
+12. JSON Viewer کابین نتیجه را باز می‌کند.
+13. پیام فارسی مناسب به کاربر نمایش داده می‌شود.
+
+در سناریوی شکست Stop نیز باید ثابت شود که هیچ تغییر DB و هیچ پردازش جدیدی رخ نداده است.
+
+---
+
+# PART VI — IMPLEMENTATION RULES
+
+## 17. اصول غیرقابل نقض
+
+- هیچ‌گاه Python Cabin و Laravel Frontend را یک برنامه فرض نکنید.
+- هیچ‌گاه Resume را در Laravel اجرا نکنید.
+- هیچ‌گاه نتیجهٔ Resume را فقط در صفحهٔ وب نمایش ندهید.
+- ذخیرهٔ JSON در `Gateway/received/` الزامی است.
+- نتیجه باید در JSON Viewer کابین باز شود.
+- هیچ‌گاه بدون تأیید Stop پردازش جدید اجرا نکنید.
+- هیچ‌گاه در شکست Stop وضعیت Job را تغییر ندهید.
+- هیچ‌گاه سرور را خودکار Restart نکنید.
+- از پروتکل و ساختار Gateway موجود استفاده کنید.
+- Frontend موجود Translation Monitor را حفظ کنید.
+- Model Usage Log را با Translation Monitor اشتباه نگیرید.
+- از ایجاد فایل، Controller، Route یا View تکراری خودداری کنید.
+- تنظیمات زمانی مانیتور را با مقادیر مرجع Python هماهنگ نگه دارید.
+- هیچ موفقیتی را قبل از تأیید واقعی اجرا اعلام نکنید.
+
+## 18. گزارش نهایی پیاده‌سازی
+
+پس از اتمام کار، گزارش باید شامل موارد زیر باشد:
+
+1. فهرست فایل‌های تغییرکرده در Repository A.
+2. فهرست فایل‌های تغییرکرده در Repository B.
+3. توضیح Routeها و Controllerهای استفاده‌شده.
+4. توضیح منبع دادهٔ Translation Monitor.
+5. توضیح نحوهٔ محاسبهٔ Progress.
+6. توضیح منطق تشخیص توقف.
+7. توضیح اجرای Stop و Resume.
+8. محل و قالب JSON نتیجه.
+9. نحوهٔ نمایش نتیجه در کابین.
+10. تست‌های اجراشده و نتیجهٔ هرکدام.
+11. مواردی که به علت محدودیت محیط یا نبود سرویس واقعی آزمایش نشده‌اند.
+
+**معیار موفقیت نهایی:** Translation Monitor باید وضعیت واقعی ترجمه را در وب نشان دهد و کاربر باید بتواند از کابین Python یک Job را Resume کند و نتیجهٔ واقعی آن را در همان کابین، از طریق JSON ذخیره‌شده در `Gateway/received/` مشاهده کند.
