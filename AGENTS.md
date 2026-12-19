@@ -1,4 +1,4 @@
-# AGENTS_2.md
+# AGENTS.md
 # Translation Lifecycle, Monitoring, and Resume Architecture
 
 ## 1. Mission
