@@ -1,17 +1,3 @@
-
-"""
-Debate Translator
------------------
-Phase 1: SQLite job queue and document storage.
-
-Database:
-    app/translation.db
-
-Job lifecycle:
-    QUEUED -> PROCESSING -> COOKED
-                         -> FAILED
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,6 +19,7 @@ from queue import Queue, Empty
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "translation.db"
+TRANSLATIONS_DIR = BASE_DIR.parent / "translations"
 
 POLL_INTERVAL = 2
 # Installation test: translate only the first batch with bot1.
@@ -244,7 +231,7 @@ def submit_content(
             ),
         )
         
-    output_dir = BASE_DIR / "translations" / job_id
+    output_dir = TRANSLATIONS_DIR / job_id
     output_dir.mkdir(parents=True, exist_ok=True)
 
     raw_path = output_dir / "raw.md"
@@ -1474,7 +1461,7 @@ def process_next_job(job_id: Optional[str] = None):
         )
 
         
-        output_dir = BASE_DIR / "translations" / job_id
+        output_dir = TRANSLATIONS_DIR / job_id
         output_dir.mkdir(parents=True, exist_ok=True)
 
         cooked_path = output_dir / "cooked.md"
@@ -1777,7 +1764,7 @@ def _finalize_translation_job(
         translated_content
     )
 
-    output_dir = BASE_DIR / "translations" / job_id
+    output_dir = TRANSLATIONS_DIR / job_id
     output_dir.mkdir(parents=True, exist_ok=True)
 
     translated_path = output_dir / "translated.md"
