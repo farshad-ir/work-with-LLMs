@@ -12,6 +12,8 @@ from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from app.mt5_thinker_room import consult_mt5
 from queue import Queue, Empty
+import threading
+import time
 
 # ============================================================
 # CONFIGURATION
@@ -25,6 +27,146 @@ POLL_INTERVAL = 2
 # Installation test: translate only the first batch with bot1.
 # Set to False for normal full translation.
 TEST_FIRST_BATCH = False
+
+# ============================================================
+# SHARED TRANSLATION EXECUTION MANAGER
+# ============================================================
+
+MAX_TRANSLATION_WORKERS = 5
+
+_translation_executor = ThreadPoolExecutor(
+    max_workers=MAX_TRANSLATION_WORKERS,
+    thread_name_prefix="translation-bot",
+)
+
+_translation_worker_local = threading.local()
+_translation_worker_init_lock = threading.Lock()
+_translation_worker_init_count = 0
+
+_translation_manager_condition = threading.Condition()
+
+_translation_active_workers = 0
+_translation_dispatch_paused = False
+
+
+def _initialize_translation_worker() -> None:
+    """
+    Assign one stable consumer ID to each executor thread.
+    """
+
+    global _translation_worker_init_count
+
+    with _translation_worker_init_lock:
+        _translation_worker_init_count += 1
+
+        worker_number = _translation_worker_init_count
+
+    _translation_worker_local.consumer_id = (
+        f"bot{worker_number}"
+    )
+
+
+def _run_managed_translation_batch(
+    job_id: str,
+    batch: list[dict],
+) -> dict:
+    """
+    Execute one batch through the shared worker manager.
+    """
+
+    global _translation_active_workers
+
+    
+    if getattr(
+        _translation_worker_local,
+        "consumer_id",
+        None,
+    ) is None:
+        _initialize_translation_worker()
+
+
+    with _translation_manager_condition:
+
+        while _translation_dispatch_paused:
+            _translation_manager_condition.wait()
+
+        _translation_active_workers += 1
+
+    try:
+        consumer_id = getattr(
+            _translation_worker_local,
+            "consumer_id",
+            None,
+        )
+
+        if consumer_id is None:
+            raise RuntimeError(
+                "Translation worker has no consumer ID."
+            )
+
+        return translate_batch(
+            job_id=job_id,
+            batch=batch,
+            consumer_id=consumer_id,
+        )
+
+    finally:
+        with _translation_manager_condition:
+            _translation_active_workers -= 1
+            _translation_manager_condition.notify_all()
+
+
+def drain_translation_workers() -> dict:
+    """
+    Pause new batch execution and wait for active batches to finish.
+
+    Maximum wait:
+        5 checks × 5 seconds.
+    """
+
+    global _translation_dispatch_paused
+
+    with _translation_manager_condition:
+        _translation_dispatch_paused = True
+
+    for attempt in range(5):
+
+        with _translation_manager_condition:
+
+            if _translation_active_workers == 0:
+                return {
+                    "status": "DRAINED",
+                    "active_workers": 0,
+                }
+
+            _translation_manager_condition.wait(
+                timeout=5
+            )
+
+    with _translation_manager_condition:
+        active = _translation_active_workers
+
+        # Do not leave the manager permanently paused
+        # when the drain operation times out.
+        _translation_dispatch_paused = False
+        _translation_manager_condition.notify_all()
+
+    return {
+        "status": "DRAIN_TIMEOUT",
+        "active_workers": active,
+    }
+
+
+def resume_translation_dispatch() -> None:
+    """
+    Allow queued translation batches to execute again.
+    """
+
+    global _translation_dispatch_paused
+
+    with _translation_manager_condition:
+        _translation_dispatch_paused = False
+        _translation_manager_condition.notify_all()
 
 # ============================================================
 # HELPERS
