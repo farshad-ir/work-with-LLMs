@@ -573,9 +573,10 @@ def _run_local_debate_translation(debate_report):
         raise RuntimeError(
             f"Translation failed: {translation_result}"
         )
-
+        
     expected_files = (
         "cooked.md",
+        "translated.md",
         "debate_theory.md",
         "room_log.md",
     )
