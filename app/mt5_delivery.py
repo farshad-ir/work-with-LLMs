@@ -538,6 +538,8 @@ def _is_mt5_cancel_requested(client_id, request_id):
     finally:
         conn.close()
 
+
+
 def _run_local_debate_translation(debate_report):
     """Create debate translation artifacts locally; never publish them to MT5."""
 
@@ -555,7 +557,7 @@ def _run_local_debate_translation(debate_report):
             f"Translation cooking failed: {cooking_result}"
         )
 
-    output_dir = BASE_DIR / "app" / "translations" / job_id
+    output_dir = BASE_DIR / "translations" / job_id
 
     cooked_path = output_dir / "cooked.md"
     if not cooked_path.is_file() or not cooked_path.read_text(
@@ -591,7 +593,6 @@ def _run_local_debate_translation(debate_report):
         "output_dir": str(output_dir),
         "files": list(expected_files),
     }
-
 
 def process_mt5_request(client_id, request_id, allow_processing=False):
 
