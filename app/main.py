@@ -797,8 +797,35 @@ async def mt5_poll(
         )
 
     action = action.strip().upper()
-    # عملیات CANCEL از همین GET
     
+    # عملیات RESUME برای دریافت فرمان ترجمه
+    if action == "RESUME":
+
+        if not request_id or not request_id.strip():
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "success": False,
+                    "action": "RESUME",
+                    "error": "request_id is required.",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "success": True,
+                "action": "RESUME",
+                "status": "RESUME_RECEIVED",
+                "request_id": request_id.strip(),
+                "message": "Resume command received successfully.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    
+    # عملیات CANCEL از همین GET
     if action == "CANCEL":
 
         if not request_id or not request_id.strip():
