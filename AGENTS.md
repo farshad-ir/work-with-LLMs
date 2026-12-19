@@ -822,3 +822,53 @@ The documentation and subsequent implementation are acceptable only when:
 14. No application code or deployment configuration is changed without explicit authorization.
 
 **Final guiding principle: Inspect first. Understand the actual execution flow. Reuse existing mechanisms. Choose the simplest reliable solution. Implement only what is demonstrably necessary.**
+
+### Orchestrator-Driven Translation and Cabin Resume Command
+
+This section supersedes any older instructions or descriptions that imply the Cabin's `TRANSLATE` command starts a new translation.
+
+#### 1. Translation Starts Only After Orchestrator FINISH
+
+The normal translation workflow is initiated by the Orchestrator, not by the Cabin.
+
+1. The Orchestrator runs the debate.
+2. The debate must reach its actual `FINISH` state.
+3. The Orchestrator delivers the final debate report to the translation pipeline.
+4. The translation pipeline starts translating that report.
+
+The Cabin must not independently initiate a new translation from an arbitrary file or source text.
+
+#### 2. Retire the Legacy TRANSLATE Cabin Command
+
+The existing Cabin dropdown command named `TRANSLATE` is legacy functionality.
+
+It must be renamed to:
+
+`RESUME-TRANSLATE`
+
+The old `TRANSLATE` behavior, including selecting a file and directly starting a new translation through the Cabin, must not remain the normal translation-entry path.
+
+#### 3. Purpose of RESUME-TRANSLATE
+
+`RESUME-TRANSLATE` is exclusively for resuming an existing, incomplete Translation Job.
+
+It must:
+
+- Identify the existing Translation Job to resume.
+- Follow the approved graceful worker-drain procedure.
+- Preserve already translated Segments.
+- Resume only the remaining work.
+- Report the Resume operation's progress and final result to the Cabin.
+
+It must not create a new translation Job from a file or independently start translation of a new debate report.
+
+#### 4. Keep the Two Workflows Separate
+
+There are two distinct workflows:
+
+- **New translation:** Orchestrator FINISH → final debate report → translation pipeline.
+- **Resume:** Cabin `RESUME-TRANSLATE` → existing Translation Job → graceful drain → resume remaining Segments.
+
+Never conflate these workflows in architecture, command handling, documentation, or implementation.
+
+All dropdown labels, command dispatch, payload construction, validation, and legacy references must be reviewed consistently when implementing the rename.
