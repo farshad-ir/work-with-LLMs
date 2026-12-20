@@ -799,7 +799,8 @@ async def mt5_poll(
     version: int = 1,
     response_id: str | None = None,
 ):
-
+    global _resume_test_counter
+    
     if protocol != "mt5-gateway" or version != 1:
         return JSONResponse(
             status_code=400,
@@ -823,7 +824,7 @@ async def mt5_poll(
                 headers={"Cache-Control": "no-store"},
             )
 
-        global _resume_test_counter
+        
         
         _resume_test_counter = (
             _resume_test_counter % len(RESUME_TEST_MESSAGES)
