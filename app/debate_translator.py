@@ -1471,6 +1471,30 @@ def process_next_job(job_id: Optional[str] = None):
     job_id = job["id"]
 
     try:
+
+
+        glossary = load_market_glossary()
+
+        with get_connection() as conn:
+            result = conn.execute(
+                """
+                UPDATE jobs
+                SET glossary_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    json.dumps(glossary, ensure_ascii=False),
+                    utc_now(),
+                    job_id,
+                ),
+            )
+
+            if result.rowcount != 1:
+                raise RuntimeError(
+                    f"Job disappeared while saving glossary: {job_id}"
+                )
+        
+        
         cooked, converted, preserved = source_to_markdown(
             job["raw_content"]
         )
