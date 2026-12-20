@@ -94,6 +94,7 @@ def _record_result(
     error_type: str | None = None,
     error_message: str | None = None,
     consumer_id: str = "mt5",
+    ends_model_test: bool = False,
 ) -> None:
 
     try:
@@ -102,7 +103,7 @@ def _record_result(
             input_chars=input_chars,
             output_chars=output_chars,
             success=success,
-            ends_model_test=not success,
+            ends_model_test=ends_model_test,
             error_type=error_type,
             error_message=error_message,
             consumer_id=consumer_id,
@@ -167,7 +168,7 @@ def consult_mt5(
         )
 
     input_chars = len(prompt)
-
+    transient_failures_by_model: dict[str, int] = {}
     
     while True:
 
@@ -385,7 +386,9 @@ def consult_mt5(
 
             finish_reason = choices[0].get("finish_reason")
             usage = provider_payload.get("usage")
-
+            
+            transient_failures_by_model.pop(model_key, None)
+            
             _record_result(
                 model_key=model_key,
                 input_chars=input_chars,
@@ -409,22 +412,54 @@ def consult_mt5(
             }
 
         except Exception as exc:
+        except Exception as exc:
+
+            error_type = _classify_mt5_error(exc)
+
+            is_transient = (
+                error_type in {"TiOut", "WebErr"}
+                or error_type in {"500", "502", "503", "504"}
+            )
+
+            if is_transient:
+                transient_failures_by_model[model_key] = (
+                    transient_failures_by_model.get(model_key, 0) + 1
+                )
+                transient_attempt = transient_failures_by_model[model_key]
+            else:
+                transient_attempt = 1
+
+            # First two transient failures:
+            # keep the current model assignment.
+            # Third transient failure:
+            # end this model's test.
+            ends_model_test = (
+                not is_transient or transient_attempt >= 3
+            )
+
+            _gateway_log(
+                "[ROTATION] "
+                f"model={model_key} error={error_type} "
+                f"transient_attempt={transient_attempt} "
+                f"ends_model_test={ends_model_test}"
+            )
 
             try:
                 _record_result(
                     model_key=model_key,
                     input_chars=input_chars,
                     success=False,
-                    error_type=_classify_mt5_error(exc),
+                    error_type=error_type,
                     error_message=str(exc)[:500],
                     consumer_id=consumer_id,
+                    ends_model_test=ends_model_test,
                 )
-                
+
             except Exception as record_exc:
                 _gateway_log(
                     "[ROTATION] "
                     f"Failed to record provider error: {record_exc}"
                 )
-                
 
             time.sleep(1)
+
