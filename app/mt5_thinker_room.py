@@ -282,9 +282,9 @@ def consult_mt5(
                 else None
             )
 
-            response_attempts = (
-                response_attempts = 1
-            )
+            
+            response_attempts = 1
+            
 
             for response_attempt in range(response_attempts):
 
@@ -326,7 +326,7 @@ def consult_mt5(
 
                 answer = message.get("content")
 
-                if not isinstance(answer, str):
+                if not isinstance(answer, str) or not answer.strip():
                     raise ValueError(
                         "Provider response content is not text."
                     )
@@ -389,7 +389,7 @@ def consult_mt5(
             finish_reason = choices[0].get("finish_reason")
             usage = provider_payload.get("usage")
             
-            transient_failures_by_model.pop(model_key, None)
+            
             
             _record_result(
                 model_key=model_key,
@@ -398,6 +398,8 @@ def consult_mt5(
                 output_chars=output_chars,
                 consumer_id=consumer_id,
             )
+            
+            transient_failures_by_model.pop(model_key, None)
 
             return {
                 "success": True,
