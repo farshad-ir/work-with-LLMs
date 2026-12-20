@@ -12,6 +12,8 @@ from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from app.mt5_thinker_room import consult_mt5
 from queue import Queue, Empty
+import time
+import shutil
 
 # ============================================================
 # CONFIGURATION
@@ -228,12 +230,7 @@ def submit_content(
     source_name: str,
     raw_content: str,
 ) -> str:
-    """
-    Submit a completed debate to the translator queue.
-
-    Returns:
-        job_id
-    """
+    """Create a new job and remove all previous jobs and their data."""
 
     if not isinstance(raw_content, str) or not raw_content.strip():
         raise ValueError("raw_content cannot be empty")
@@ -242,63 +239,57 @@ def submit_content(
         raise ValueError("source_name cannot be empty")
 
     job_id = str(uuid.uuid4())
-
     content_hash = hashlib.sha256(
         raw_content.encode("utf-8")
     ).hexdigest()
-
     now = utc_now()
 
     with get_connection() as conn:
+        old_job_ids = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT id FROM jobs"
+            ).fetchall()
+        ]
+
+        conn.execute("DELETE FROM jobs")
 
         conn.execute(
             """
             INSERT INTO jobs (
-                id,
-                source_name,
-                content_hash,
-                status,
-                created_at,
-                updated_at
+                id, source_name, content_hash,
+                status, created_at, updated_at
             )
             VALUES (?, ?, ?, 'QUEUED', ?, ?)
             """,
-            (
-                job_id,
-                source_name,
-                content_hash,
-                now,
-                now,
-            ),
+            (job_id, source_name, content_hash, now, now),
         )
 
         conn.execute(
             """
             INSERT INTO documents (
-                job_id,
-                raw_content,
-                created_at
+                job_id, raw_content, created_at
             )
             VALUES (?, ?, ?)
             """,
-            (
-                job_id,
-                raw_content,
-                now,
-            ),
+            (job_id, raw_content, now),
         )
-        
+
+    for old_id in old_job_ids:
+        old_dir = TRANSLATIONS_DIR / old_id
+        if old_dir.exists():
+            shutil.rmtree(old_dir, ignore_errors=True)
+
     output_dir = TRANSLATIONS_DIR / job_id
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    raw_path = output_dir / "raw.md"
-    raw_path.write_text(
+    (output_dir / "raw.md").write_text(
         raw_content,
         encoding="utf-8",
     )
 
     return job_id
-    return job_id
+
 
 
 # ============================================================
@@ -1129,52 +1120,66 @@ def save_translated_segment(
     part_id: int,
     translated_text: str,
     model_key: str,
-) -> None:
+) -> bool:
     """
-    Persist one translated segment immediately.
+    Save one valid translation.
+
+    True means the database confirmed the update.
+    False means this part remains pending.
     """
 
-    if not translated_text or not translated_text.strip():
-        raise ValueError("Translated text cannot be empty.")
+    if not isinstance(translated_text, str):
+        return False
 
-    with get_connection() as conn:
+    translated_text = translated_text.strip()
 
-        result = conn.execute(
-            """
-            UPDATE segments
-            SET
-                translated_text = ?,
-                status = 'TRANSLATED',
-                model_key = ?
-            WHERE job_id = ?
-              AND sequence = ?
-            """,
-            (
-                translated_text,
-                model_key,
-                job_id,
-                part_id,
-            ),
-        )
+    if not translated_text:
+        return False
 
-        if result.rowcount != 1:
-            raise ValueError(
-                f"Segment not found: job={job_id}, part={part_id}"
+    try:
+        with get_connection() as conn:
+            result = conn.execute(
+                """
+                UPDATE segments
+                SET
+                    translated_text = ?,
+                    status = 'TRANSLATED',
+                    model_key = ?
+                WHERE job_id = ?
+                  AND sequence = ?
+                """,
+                (
+                    translated_text,
+                    model_key,
+                    job_id,
+                    part_id,
+                ),
             )
+
+            return result.rowcount == 1
+
+    except sqlite3.Error as exc:
+        print(
+            "[TRANSLATION SAVE ERROR] "
+            f"job={job_id} part={part_id}: {exc}"
+        )
+        return False
+
 
 
 
 
 def claim_translation_job(job_id: str) -> bool:
     """
-    Atomically claim a COOKED job for translation.
-    Only one runner can claim a job.
+    Claim a cooked, failed, or interrupted translation job.
+
+    TRANSLATING is intentionally accepted so that a manual
+    Resume can recover a job left in that state.
     """
 
     now = utc_now()
 
     with get_connection() as conn:
-
         result = conn.execute(
             """
             UPDATE jobs
@@ -1185,16 +1190,17 @@ def claim_translation_job(job_id: str) -> bool:
                 finished_at = NULL,
                 error = NULL
             WHERE id = ?
-              AND status IN ('COOKED', 'FAILED')
+              AND status IN (
+                  'COOKED',
+                  'FAILED',
+                  'TRANSLATING'
+              )
             """,
-            (
-                now,
-                now,
-                job_id,
-            ),
+            (now, now, job_id),
         )
 
         return result.rowcount == 1
+
         
 def extract_translation_segments(markdown: str) -> list[dict]:
     """
@@ -1642,7 +1648,10 @@ in Persian."""
 # ============================================================
 
 
-def build_batch_translation_prompt(items: list[dict]) -> str:
+def build_batch_translation_prompt(
+    items: list[dict],
+    glossary: Optional[list[dict]] = None,
+) -> str:
 
     payload = [
         {
@@ -1652,10 +1661,23 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
         for item in items
     ]
 
+    glossary = glossary or []
+
+    glossary_text = json.dumps(
+        glossary,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
     return (
         TRANSLATION_CONTEXT
         + "\n\n"
         + TRANSLATION_TASK
+        + "\n\n"
+        + "AUTHORITATIVE JOB GLOSSARY\n"
+        + "Use these exact Persian equivalents consistently. "
+        + "Do not replace them with alternative translations.\n"
+        + glossary_text
         + "\n\n"
         + "BATCH TRANSLATION INSTRUCTIONS\n"
         + "Translate the natural-language text in EVERY item.\n"
@@ -1676,19 +1698,30 @@ def build_batch_translation_prompt(items: list[dict]) -> str:
     )
 
 
+
 def translate_batch(
     job_id: str,
     batch: list[dict],
     consumer_id: str,
 ) -> dict:
     """
-    Translate one batch using an independent MT5 consumer.
+    Translate a batch and persist every valid returned part.
+
+    Missing, malformed, or empty translations remain pending.
+    They are retried by the outer translation loop.
     """
 
     if not batch:
-        raise ValueError("Translation batch cannot be empty.")
+        return {
+            "consumer_id": consumer_id,
+            "saved_count": 0,
+            "requested_count": 0,
+        }
 
-    prompt = build_batch_translation_prompt(batch)
+    prompt = build_batch_translation_prompt(
+        batch,
+        glossary=get_job_glossary(job_id),
+    )
 
     response = consult_mt5(
         inquiry={
@@ -1700,55 +1733,67 @@ def translate_batch(
         consumer_id=consumer_id,
     )
 
-    if not response.get("success"):
+    if not isinstance(response, dict) or not response.get("success"):
         raise RuntimeError(
-            f"{consumer_id} failed to translate batch."
+            f"{consumer_id} returned an unsuccessful response."
         )
 
-    model_key = response["model_key"]
-    answer = response["answer"]
-    
+    model_key = response.get("model_key", "unknown")
+    answer = response.get("answer", "")
+
     translated_items = parse_partial_json_array(answer)
-    
+
     requested_ids = {
         int(item["part_id"])
         for item in batch
     }
-    
+
     saved_count = 0
-    
+    seen_ids = set()
+
     for item in translated_items:
-    
+        if not isinstance(item, dict):
+            continue
+
         if "id" not in item or "translation" not in item:
             continue
-    
+
         try:
             part_id = int(item["id"])
         except (TypeError, ValueError):
             continue
-    
+
         if part_id not in requested_ids:
             continue
+
+        if part_id in seen_ids:
+            continue
+
+        seen_ids.add(part_id)
 
         translated_text = item["translation"]
 
         if not isinstance(translated_text, str):
             continue
 
-        save_translated_segment(
+        if save_translated_segment(
             job_id=job_id,
             part_id=part_id,
             translated_text=translated_text,
             model_key=model_key,
-        )
+        ):
+            saved_count += 1
 
-        saved_count += 1
+    missing_ids = sorted(requested_ids - seen_ids)
 
     return {
         "consumer_id": consumer_id,
         "model_key": model_key,
         "saved_count": saved_count,
+        "requested_count": len(requested_ids),
+        "missing_ids": missing_ids,
     }
+
 
 
 def _translate_worker(
@@ -1757,20 +1802,45 @@ def _translate_worker(
     batch_queue: Queue,
     consumer_id: str,
 ) -> list[dict]:
-    """Translate one batch at a time, pulling the next from shared queue."""
+    """
+    Process assigned batches.
+
+    A failed batch does not terminate this worker.
+    Its untranslated parts will be picked up by the next
+    outer translation cycle.
+    """
 
     results = []
     batch = first_batch
 
     while batch is not None:
 
-        result = translate_batch(
-            job_id=job_id,
-            batch=batch,
-            consumer_id=consumer_id,
-        )
+        try:
+            result = translate_batch(
+                job_id=job_id,
+                batch=batch,
+                consumer_id=consumer_id,
+            )
+            results.append(result)
 
-        results.append(result)
+            print(
+                "[TRANSLATION BATCH] "
+                f"worker={consumer_id} "
+                f"saved={result['saved_count']}/"
+                f"{result['requested_count']} "
+                f"missing={result['missing_ids']}"
+            )
+
+        except Exception as exc:
+            print(
+                "[TRANSLATION BATCH ERROR] "
+                f"worker={consumer_id}: {exc}"
+            )
+            results.append({
+                "consumer_id": consumer_id,
+                "saved_count": 0,
+                "error": str(exc),
+            })
 
         try:
             batch = batch_queue.get_nowait()
@@ -1780,13 +1850,22 @@ def _translate_worker(
     return results
 
 
-def _finalize_translation_job(
-    job_id: str,
-    allow_partial: bool = False,
-) -> dict:
-    """Rebuild and save the complete translated documents."""
+
+def _finalize_translation_job(job_id: str) -> dict:
+    """
+    Build final files only after every segment is translated.
+    """
 
     with get_connection() as conn:
+        job = conn.execute(
+            """
+            SELECT status
+            FROM jobs
+            WHERE id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
         document = conn.execute(
             """
             SELECT cooked_content
@@ -1811,30 +1890,39 @@ def _finalize_translation_job(
             (job_id,),
         ).fetchall()
 
+    if job is None:
+        raise ValueError(f"Job not found: {job_id}")
+
+    if job["status"] != "TRANSLATING":
+        raise RuntimeError(
+            f"Job is not in TRANSLATING state: {job['status']}"
+        )
+
     if document is None or document["cooked_content"] is None:
         raise ValueError("Cooked document not found.")
 
-    if not allow_partial:
-        for row in rows:
-            if (
-                row["status"] != "TRANSLATED"
-                or row["translated_text"] is None
-            ):
-                raise ValueError(
-                    f"Untranslated segment remains: {row['sequence']}"
-                )
+    pending = [
+        row["sequence"]
+        for row in rows
+        if (
+            row["status"] != "TRANSLATED"
+            or not isinstance(row["translated_text"], str)
+            or not row["translated_text"].strip()
+        )
+    ]
+
+    if pending:
+        return {
+            "job_id": job_id,
+            "status": "IN_PROGRESS",
+            "pending_segments": pending,
+            "translated_segments": len(rows) - len(pending),
+            "total_segments": len(rows),
+        }
 
     translated_content = document["cooked_content"]
 
-    # Replace translated segments only.
-    # Untranslated segments remain unchanged in the original language.
     for row in reversed(rows):
-        if (
-            row["status"] != "TRANSLATED"
-            or row["translated_text"] is None
-        ):
-            continue
-
         translated_content = (
             translated_content[:row["start_offset"]]
             + row["translated_text"]
@@ -1868,7 +1956,29 @@ def _finalize_translation_job(
     now = utc_now()
 
     with get_connection() as conn:
-        conn.execute(
+        # Recheck completeness immediately before committing.
+        remaining = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM segments
+            WHERE job_id = ?
+              AND (
+                    status != 'TRANSLATED'
+                    OR translated_text IS NULL
+                    OR TRIM(translated_text) = ''
+              )
+            """,
+            (job_id,),
+        ).fetchone()[0]
+
+        if remaining:
+            return {
+                "job_id": job_id,
+                "status": "IN_PROGRESS",
+                "pending_count": remaining,
+            }
+
+        result = conn.execute(
             """
             UPDATE documents
             SET
@@ -1889,7 +1999,12 @@ def _finalize_translation_job(
             ),
         )
 
-        conn.execute(
+        if result.rowcount != 1:
+            raise RuntimeError(
+                "Could not save final translated document."
+            )
+
+        result = conn.execute(
             """
             UPDATE jobs
             SET
@@ -1903,6 +2018,11 @@ def _finalize_translation_job(
             (now, now, job_id),
         )
 
+        if result.rowcount != 1:
+            raise RuntimeError(
+                "Could not mark translation job as COMPLETED."
+            )
+
     return {
         "job_id": job_id,
         "status": "COMPLETED",
@@ -1913,10 +2033,13 @@ def _finalize_translation_job(
     }
 
 
+
 def resume_translation_job(job_id: str) -> dict:
     """
-    Start or resume translation.
-    Already translated segments are never translated again.
+    Start or resume translation until no pending segment remains.
+
+    A manual Resume can recover a job left in TRANSLATING state.
+    Already translated segments are never sent again.
     """
 
     if not claim_translation_job(job_id):
@@ -1925,66 +2048,109 @@ def resume_translation_job(job_id: str) -> dict:
             "status": "NOT_CLAIMED",
         }
 
+    cycle = 0
+
     try:
-        pending = get_pending_translation_segments(job_id)
+        while True:
+            cycle += 1
 
-        batches = partition_segments(pending)
+            pending = get_pending_translation_segments(job_id)
 
-        if not batches:
-            return _finalize_translation_job(job_id)
+            if not pending:
+                result = _finalize_translation_job(job_id)
 
-        if TEST_FIRST_BATCH:
-            first_result = translate_batch(
-                job_id=job_id,
-                batch=batches[0],
-                consumer_id="bot1",
-            )
-
-            if first_result["saved_count"] < 1:
-                raise RuntimeError(
-                    "Test batch returned no saved translations."
-                )
-
-            return _finalize_translation_job(
-                job_id,
-                allow_partial=True,
-            )
-
-        bot_count = min(5, len(batches))
-
-        batch_queue = Queue()
-
-        # Assign the first five batches in fixed round-robin order.
-        for batch in batches[bot_count:]:
-            batch_queue.put(batch)
-
-        with ThreadPoolExecutor(
-            max_workers=bot_count
-        ) as executor:
-
-            futures = []
-
-            for index in range(bot_count):
-
-                consumer_id = f"bot{index + 1}"
-
-                futures.append(
-                    executor.submit(
-                        _translate_worker,
-                        job_id,
-                        batches[index],
-                        batch_queue,
-                        consumer_id,
+                if result["status"] == "COMPLETED":
+                    print(
+                        f"[TRANSLATION COMPLETE] job={job_id}"
                     )
+                    return result
+
+                # A concurrent change left pending parts.
+                time.sleep(3)
+                continue
+
+            batches = partition_segments(pending)
+
+            if not batches:
+                # Defensive: pending rows must be retried,
+                # never finalized as a completed translation.
+                print(
+                    "[TRANSLATION WAIT] "
+                    f"job={job_id}: pending rows produced no batches."
                 )
+                time.sleep(3)
+                continue
 
-            # Worker exceptions reach this central handler.
-            for future in as_completed(futures):
-                future.result()
+            before_count = len(pending)
+            bot_count = min(5, len(batches))
+            batch_queue = Queue()
 
-        return _finalize_translation_job(job_id)
+            for batch in batches[bot_count:]:
+                batch_queue.put(batch)
+
+            print(
+                "[TRANSLATION CYCLE] "
+                f"job={job_id} cycle={cycle} "
+                f"pending={before_count} "
+                f"batches={len(batches)} "
+                f"workers={bot_count}"
+            )
+
+            with ThreadPoolExecutor(
+                max_workers=bot_count
+            ) as executor:
+
+                futures = []
+
+                for index in range(bot_count):
+                    consumer_id = f"bot{index + 1}"
+
+                    futures.append(
+                        executor.submit(
+                            _translate_worker,
+                            job_id,
+                            batches[index],
+                            batch_queue,
+                            consumer_id,
+                        )
+                    )
+
+                for future in as_completed(futures):
+                    try:
+                        future.result()
+                    except Exception as exc:
+                        # Keep the job alive. Remaining segments
+                        # will be fetched again from the database.
+                        print(
+                            "[TRANSLATION WORKER ERROR] "
+                            f"job={job_id}: {exc}"
+                        )
+
+            after_pending = get_pending_translation_segments(job_id)
+            after_count = len(after_pending)
+
+            print(
+                "[TRANSLATION PROGRESS] "
+                f"job={job_id} "
+                f"translated={before_count - after_count} "
+                f"remaining={after_count}"
+            )
+
+            if after_count == 0:
+                continue
+
+            if after_count >= before_count:
+                # No progress: retry the still-pending parts.
+                # This is intentionally unbounded.
+                print(
+                    "[TRANSLATION RETRY] "
+                    f"job={job_id}: no progress; retrying in 3 seconds."
+                )
+                time.sleep(3)
 
     except Exception as exc:
+        # Unexpected orchestration/database errors are visible.
+        # The job remains resumable.
         fail_job(job_id, str(exc))
 
         return {
@@ -1993,6 +2159,7 @@ def resume_translation_job(job_id: str) -> dict:
             "error": str(exc),
             "resume_available": True,
         }
+
 
 # ============================================================
 # INITIALIZE DATABASE ON IMPORT
