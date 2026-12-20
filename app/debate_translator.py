@@ -185,7 +185,41 @@ def init_db() -> None:
                 "ALTER TABLE jobs ADD COLUMN glossary_json TEXT"
             )
 
+        # Migration: add translated output columns to documents.
+        document_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(documents)"
+            ).fetchall()
+        }
 
+        document_migrations = {
+            "translated_content": "TEXT",
+            "translated_at": "TEXT",
+            "translated_path": "TEXT",
+            "theory_path": "TEXT",
+            "log_path": "TEXT",
+        }
+
+        for column_name, column_type in document_migrations.items():
+            if column_name not in document_columns:
+                conn.execute(
+                    f"ALTER TABLE documents ADD COLUMN {column_name} {column_type}"
+                )
+
+        # Migration: add model_key to segments.
+        segment_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(segments)"
+            ).fetchall()
+        }
+
+        if "model_key" not in segment_columns:
+            conn.execute(
+                "ALTER TABLE segments ADD COLUMN model_key TEXT"
+            )
+            
 # ============================================================
 # SUBMIT NEW DEBATE
 # ============================================================
