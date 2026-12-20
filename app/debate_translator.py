@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+import os
 import json
 import re
 import hashlib
@@ -20,6 +20,11 @@ from queue import Queue, Empty
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "translation.db"
 TRANSLATIONS_DIR = BASE_DIR.parent / "translations"
+MARKET_DB_PATH = Path(os.getenv(
+    "MT5_SQLITE_DB",
+    str(BASE_DIR.parent / "data" / "mt5_market.sqlite3")
+))
+
 
 POLL_INTERVAL = 2
 # Installation test: translate only the first batch with bot1.
@@ -44,10 +49,31 @@ def get_connection() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
+def load_market_glossary() -> list[dict]:
+    """Load the authoritative glossary from the market database."""
 
+    conn = sqlite3.connect(str(MARKET_DB_PATH), timeout=30)
+    conn.row_factory = sqlite3.Row
+
+    try:
+        rows = conn.execute("""
+            SELECT source_term, persian_term, description
+            FROM glossary
+            ORDER BY rowid
+        """).fetchall()
+
+        if not rows:
+            raise RuntimeError("Market glossary is empty.")
+
+        return [dict(row) for row in rows]
+
+    finally:
+        conn.close()
+        
 # ============================================================
 # DATABASE INITIALIZATION
 # ============================================================
+
 
 def init_db() -> None:
     """Create the database and required tables."""
@@ -117,51 +143,19 @@ def init_db() -> None:
             """
         )
 
-
-        # Database migration for translation results.
-        document_columns = {
+        # Migration: add glossary snapshot column to jobs.
+        job_columns = {
             row["name"]
             for row in conn.execute(
-                "PRAGMA table_info(documents)"
+                "PRAGMA table_info(jobs)"
             ).fetchall()
         }
 
-        if "translated_content" not in document_columns:
+        if "glossary_json" not in job_columns:
             conn.execute(
-                "ALTER TABLE documents ADD COLUMN translated_content TEXT"
+                "ALTER TABLE jobs ADD COLUMN glossary_json TEXT"
             )
 
-        if "translated_at" not in document_columns:
-            conn.execute(
-                "ALTER TABLE documents ADD COLUMN translated_at TEXT"
-            )
-
-        if "translated_path" not in document_columns:
-            conn.execute(
-                "ALTER TABLE documents ADD COLUMN translated_path TEXT"
-            )
-
-        if "theory_path" not in document_columns:
-            conn.execute(
-                "ALTER TABLE documents ADD COLUMN theory_path TEXT"
-            )
-
-        if "log_path" not in document_columns:
-            conn.execute(
-                "ALTER TABLE documents ADD COLUMN log_path TEXT"
-            )
-
-        segment_columns = {
-            row["name"]
-            for row in conn.execute(
-                "PRAGMA table_info(segments)"
-            ).fetchall()
-        }
-
-        if "model_key" not in segment_columns:
-            conn.execute(
-                "ALTER TABLE segments ADD COLUMN model_key TEXT"
-            )
 
 # ============================================================
 # SUBMIT NEW DEBATE
