@@ -823,26 +823,26 @@ async def mt5_poll(
                 headers={"Cache-Control": "no-store"},
             )
 
-    global _resume_test_counter
-    
-    _resume_test_counter = (
-        _resume_test_counter % len(RESUME_TEST_MESSAGES)
-    ) + 1
-    
-    message = RESUME_TEST_MESSAGES[_resume_test_counter - 1]
-    
-    return JSONResponse(
-        status_code=200,
-        content={
-            "success": True,
-            "action": "RESUME",
-            "status": "RESUME_TEST",
-            "step": _resume_test_counter,
-            "total_steps": len(RESUME_TEST_MESSAGES),
-            "message": message,
-        },
-        headers={"Cache-Control": "no-store"},
-    )
+        global _resume_test_counter
+        
+        _resume_test_counter = (
+            _resume_test_counter % len(RESUME_TEST_MESSAGES)
+        ) + 1
+        
+        message = RESUME_TEST_MESSAGES[_resume_test_counter - 1]
+        
+        return JSONResponse(
+            status_code=200,
+            content={
+                "success": True,
+                "action": "RESUME",
+                "status": "RESUME_TEST",
+                "step": _resume_test_counter,
+                "total_steps": len(RESUME_TEST_MESSAGES),
+                "message": message,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     
     # عملیات CANCEL از همین GET
