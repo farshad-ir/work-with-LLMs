@@ -69,7 +69,36 @@ def load_market_glossary() -> list[dict]:
 
     finally:
         conn.close()
-        
+
+
+def get_job_glossary(job_id: str) -> list[dict]:
+    """Load the glossary snapshot stored for a translation job."""
+
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT glossary_json
+            FROM jobs
+            WHERE id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+
+    if row is None:
+        raise RuntimeError(f"Job not found: {job_id}")
+
+    if not row["glossary_json"]:
+        raise RuntimeError(
+            f"Glossary snapshot not found for job: {job_id}"
+        )
+
+    glossary = json.loads(row["glossary_json"])
+
+    if not isinstance(glossary, list):
+        raise RuntimeError("Invalid job glossary format.")
+
+    return glossary
+    
 # ============================================================
 # DATABASE INITIALIZATION
 # ============================================================
