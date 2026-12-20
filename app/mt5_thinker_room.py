@@ -35,10 +35,11 @@ def _normalize_provider_name(name: str) -> str:
     return aliases.get(name, name)
 
 
+
 def _classify_mt5_error(exc: Exception) -> str:
     message = str(exc)
 
-    # HTTP status codes: preserve the exact 4xx/5xx code.
+    # Preserve exact provider HTTP status codes.
     if message.startswith("Provider HTTP "):
         status_text = message.partition("Provider HTTP ")[2].partition(":")[0]
         try:
@@ -48,11 +49,21 @@ def _classify_mt5_error(exc: Exception) -> str:
         except (TypeError, ValueError):
             pass
 
-    # Network and connection errors.
+    # Timeout.
     if isinstance(exc, httpx.TimeoutException):
         return "TiOut"
 
-    if isinstance(exc, httpx.RequestError):
+    # Temporary connection / network / proxy interruptions only.
+    if isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.ReadError,
+            httpx.WriteError,
+            httpx.RemoteProtocolError,
+            httpx.ProxyError,
+        ),
+    ):
         return "WebErr"
 
     # Provider configuration.
@@ -68,7 +79,7 @@ def _classify_mt5_error(exc: Exception) -> str:
         return "BadJSN"
 
     if "MT5_INVALID_TRANSLATION_JSON" in message:
-        return "BadJSON"
+        return "BADJSN"
 
     # Invalid response structure or part identifiers.
     if any(
@@ -85,6 +96,7 @@ def _classify_mt5_error(exc: Exception) -> str:
         return "Format"
 
     return "Other"
+
 
 def _record_result(
     model_key: str,
@@ -271,7 +283,7 @@ def consult_mt5(
             )
 
             response_attempts = (
-                2 if requested_ids is not None else 1
+                response_attempts = 1
             )
 
             for response_attempt in range(response_attempts):
@@ -358,21 +370,11 @@ def consult_mt5(
                             "MT5_MISSING_PART_IDS: "
                             "Response contains no part IDs."
                         )
-
+                    
                     if not any(
                         part_id in requested_ids
                         for part_id in returned_ids
                     ):
-
-                        if response_attempt == 0:
-                            _gateway_log(
-                                "[ROTATION] "
-                                f"model={model_key} "
-                                "returned unrelated part IDs; "
-                                "retrying same request on same model."
-                            )
-                            continue
-
                         raise ValueError(
                             "MT5_PART_IDS_MISMATCH: "
                             f"Expected={sorted(requested_ids)}, "
@@ -405,21 +407,13 @@ def consult_mt5(
                 "usage": usage,
             }
 
-            return {
-                "success": True,
-                "model_key": model_key,
-                "answer": answer,
-            }
 
-        except Exception as exc:
+
         except Exception as exc:
 
             error_type = _classify_mt5_error(exc)
 
-            is_transient = (
-                error_type in {"TiOut", "WebErr"}
-                or error_type in {"500", "502", "503", "504"}
-            )
+            is_transient = error_type in {"TiOut", "WebErr"}
 
             if is_transient:
                 transient_failures_by_model[model_key] = (
@@ -429,9 +423,9 @@ def consult_mt5(
             else:
                 transient_attempt = 1
 
-            # First two transient failures:
+            # First and second transient failures:
             # keep the current model assignment.
-            # Third transient failure:
+            # Third transient failure or any permanent failure:
             # end this model's test.
             ends_model_test = (
                 not is_transient or transient_attempt >= 3
@@ -439,27 +433,23 @@ def consult_mt5(
 
             _gateway_log(
                 "[ROTATION] "
-                f"model={model_key} error={error_type} "
+                f"model={model_key} "
+                f"error={error_type} "
                 f"transient_attempt={transient_attempt} "
+                f"success=False "
                 f"ends_model_test={ends_model_test}"
             )
 
-            try:
-                _record_result(
-                    model_key=model_key,
-                    input_chars=input_chars,
-                    success=False,
-                    error_type=error_type,
-                    error_message=str(exc)[:500],
-                    consumer_id=consumer_id,
-                    ends_model_test=ends_model_test,
-                )
-
-            except Exception as record_exc:
-                _gateway_log(
-                    "[ROTATION] "
-                    f"Failed to record provider error: {record_exc}"
-                )
+            _record_result(
+                model_key=model_key,
+                input_chars=input_chars,
+                success=False,
+                error_type=error_type,
+                error_message=str(exc)[:500],
+                consumer_id=consumer_id,
+                ends_model_test=ends_model_test,
+            )
 
             time.sleep(1)
+
 
