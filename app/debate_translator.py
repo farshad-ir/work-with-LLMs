@@ -2082,7 +2082,7 @@ def resume_translation_job(job_id: str) -> dict:
                 continue
 
             before_count = len(pending)
-            bot_count = min(5, len(batches))
+            bot_count = min(15, len(batches))
             batch_queue = Queue()
 
             for batch in batches[bot_count:]:
