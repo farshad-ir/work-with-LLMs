@@ -50,6 +50,17 @@ from app.mt5_delivery import (
 )
 from app.mt5_sqlite import execute_command
 
+RESUME_TEST_MESSAGES = [
+    "We received the RESUME command.",
+    "Some translation workers are still running.",
+    "The Gate is closed. Waiting for all active workers to drain.",
+    "All workers have drained successfully.",
+    "Resume was successful. (SIMULATION ONLY)",
+    "Resume failed. Please try again later. (SIMULATION ONLY)",
+]
+
+_resume_test_counter = 0
+
 GATEWAY_LOG_ENABLED = os.getenv(
     "GATEWAY_LOG_ENABLED", "false"
 ).lower() in ("1", "true", "yes", "on")
@@ -812,17 +823,26 @@ async def mt5_poll(
                 headers={"Cache-Control": "no-store"},
             )
 
-        return JSONResponse(
-            status_code=200,
-            content={
-                "success": True,
-                "action": "RESUME",
-                "status": "RESUME_RECEIVED",
-                "request_id": request_id.strip(),
-                "message": "Resume command received successfully.",
-            },
-            headers={"Cache-Control": "no-store"},
-        )
+    global _resume_test_counter
+    
+    _resume_test_counter = (
+        _resume_test_counter % len(RESUME_TEST_MESSAGES)
+    ) + 1
+    
+    message = RESUME_TEST_MESSAGES[_resume_test_counter - 1]
+    
+    return JSONResponse(
+        status_code=200,
+        content={
+            "success": True,
+            "action": "RESUME",
+            "status": "RESUME_TEST",
+            "step": _resume_test_counter,
+            "total_steps": len(RESUME_TEST_MESSAGES),
+            "message": message,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
     
     # عملیات CANCEL از همین GET
