@@ -2165,12 +2165,30 @@ def resume_translation_job(job_id: str) -> dict:
                 time.sleep(3)
                 continue
 
+
             before_count = len(pending)
             bot_count = min(15, len(batches))
-            batch_queue = Queue()
-
-            for batch in batches[bot_count:]:
-                batch_queue.put(batch)
+            
+            scheduler = {
+                "pending_batches": list(batches[bot_count:]),
+                "active_batches": {},
+            }
+            
+            # Register the batches initially assigned to workers.
+            for batch in batches[:bot_count]:
+            
+                batch_key = tuple(
+                    item["part_id"] for item in batch
+                )
+            
+                scheduler["active_batches"][batch_key] = {
+                    "batch": batch,
+                    "attempts_started": 1,
+                    "active_count": 1,
+                }
+            
+            scheduler_lock = Lock()
+        
 
             print(
                 "[TRANSLATION CYCLE] "
@@ -2194,7 +2212,8 @@ def resume_translation_job(job_id: str) -> dict:
                             _translate_worker,
                             job_id,
                             batches[index],
-                            batch_queue,
+                            scheduler,
+                            scheduler_lock,
                             consumer_id,
                         )
                     )
