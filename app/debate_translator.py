@@ -1,19 +1,21 @@
-from __future__ import annotations
+import time
 import os
 import json
 import re
 import hashlib
 import sqlite3
 import uuid
+import shutil
 
+from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from app.mt5_thinker_room import consult_mt5
-from queue import Queue, Empty
-import time
-import shutil
+from threading import Lock
+
+
 
 # ============================================================
 # CONFIGURATION
@@ -1808,18 +1810,65 @@ def translate_batch(
 
 
 
+
+def _get_next_translation_batch(
+    scheduler: dict,
+    scheduler_lock: Lock,
+) -> Optional[list[dict]]:
+    """
+    Get the next normal batch first.
+    If no normal batch remains, duplicate one active batch.
+    Each batch can be started at most twice per cycle.
+    """
+
+    with scheduler_lock:
+
+        # Priority 1: batches that have not started yet.
+        if scheduler["pending_batches"]:
+            batch = scheduler["pending_batches"].pop(0)
+
+            batch_key = tuple(
+                item["part_id"] for item in batch
+            )
+
+            scheduler["active_batches"][batch_key] = {
+                "batch": batch,
+                "attempts_started": 1,
+                "active_count": 1,
+            }
+
+            return batch
+
+        # Priority 2: duplicate an active batch once.
+        for batch_key, entry in scheduler["active_batches"].items():
+
+            if (
+                entry["active_count"] > 0
+                and entry["attempts_started"] < 2
+            ):
+                entry["attempts_started"] += 1
+                entry["active_count"] += 1
+
+                return entry["batch"]
+
+        return None
+
+
 def _translate_worker(
     job_id: str,
     first_batch: list[dict],
-    batch_queue: Queue,
+    scheduler: dict,
+    scheduler_lock: Lock,
     consumer_id: str,
 ) -> list[dict]:
     """
     Process assigned batches.
 
-    A failed batch does not terminate this worker.
-    Its untranslated parts will be picked up by the next
-    outer translation cycle.
+    Normal queued batches have priority.
+    When the queue is empty, a worker may duplicate
+    one still-active batch.
+
+    Each batch is started at most twice per cycle.
     """
 
     results = []
@@ -1827,12 +1876,17 @@ def _translate_worker(
 
     while batch is not None:
 
+        batch_key = tuple(
+            item["part_id"] for item in batch
+        )
+
         try:
             result = translate_batch(
                 job_id=job_id,
                 batch=batch,
                 consumer_id=consumer_id,
             )
+
             results.append(result)
 
             print(
@@ -1848,16 +1902,34 @@ def _translate_worker(
                 "[TRANSLATION BATCH ERROR] "
                 f"worker={consumer_id}: {exc}"
             )
+
             results.append({
                 "consumer_id": consumer_id,
                 "saved_count": 0,
                 "error": str(exc),
             })
 
-        try:
-            batch = batch_queue.get_nowait()
-        except Empty:
-            batch = None
+        finally:
+            # Release this attempt from the active registry.
+            with scheduler_lock:
+
+                entry = scheduler["active_batches"].get(
+                    batch_key
+                )
+
+                if entry is not None:
+                    entry["active_count"] -= 1
+
+                    if entry["active_count"] <= 0:
+                        del scheduler["active_batches"][
+                            batch_key
+                        ]
+
+        # Get another normal batch or duplicate an active one.
+        batch = _get_next_translation_batch(
+            scheduler,
+            scheduler_lock,
+        )
 
     return results
 
