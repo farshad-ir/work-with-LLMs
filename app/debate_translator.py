@@ -1115,6 +1115,7 @@ def get_pending_translation_segments(job_id: str) -> list[dict]:
         for row in rows
     ]
 
+
 def save_translated_segment(
     job_id: str,
     part_id: int,
@@ -1124,8 +1125,9 @@ def save_translated_segment(
     """
     Save one valid translation.
 
-    True means the database confirmed the update.
-    False means this part remains pending.
+    The first valid result wins.
+    Results are rejected if the segment is already translated
+    or if the job is no longer TRANSLATING.
     """
 
     if not isinstance(translated_text, str):
@@ -1147,6 +1149,17 @@ def save_translated_segment(
                     model_key = ?
                 WHERE job_id = ?
                   AND sequence = ?
+                  AND (
+                        COALESCE(status, '') != 'TRANSLATED'
+                        OR translated_text IS NULL
+                        OR TRIM(translated_text) = ''
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM jobs
+                      WHERE jobs.id = segments.job_id
+                        AND jobs.status = 'TRANSLATING'
+                  )
                 """,
                 (
                     translated_text,
@@ -1164,7 +1177,6 @@ def save_translated_segment(
             f"job={job_id} part={part_id}: {exc}"
         )
         return False
-
 
 
 
