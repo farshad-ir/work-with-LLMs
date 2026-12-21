@@ -12,9 +12,14 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from concurrent.futures import ThreadPoolExecutor, as_completed
+
 from app.mt5_thinker_room import consult_mt5
-from threading import Lock
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    FIRST_COMPLETED,
+    wait,
+)
+from threading import Event, Lock
 
 
 
@@ -1815,6 +1820,7 @@ def translate_batch(
 def _get_next_translation_batch(
     scheduler: dict,
     scheduler_lock: Lock,
+    stop_event: Event,
 ) -> Optional[list[dict]]:
     """
     Get the next normal batch first.
@@ -1823,6 +1829,9 @@ def _get_next_translation_batch(
     """
 
     with scheduler_lock:
+
+        if stop_event.is_set():
+            return None
 
         # Priority 1: batches that have not started yet.
         if scheduler["pending_batches"]:
@@ -1860,6 +1869,7 @@ def _translate_worker(
     first_batch: list[dict],
     scheduler: dict,
     scheduler_lock: Lock,
+    stop_event: Event,
     consumer_id: str,
 ) -> list[dict]:
     """
@@ -1926,11 +1936,18 @@ def _translate_worker(
                             batch_key
                         ]
 
+        # Stop immediately when the job is completed.
+        if stop_event.is_set():
+            break
+
         # Get another normal batch or duplicate an active one.
         batch = _get_next_translation_batch(
             scheduler,
             scheduler_lock,
+            stop_event,
         )
+        
+
 
     return results
 
@@ -2199,36 +2216,91 @@ def resume_translation_job(job_id: str) -> dict:
                 f"workers={bot_count}"
             )
 
-            with ThreadPoolExecutor(
+            
+
+            stop_event = Event()
+
+            executor = ThreadPoolExecutor(
                 max_workers=bot_count
-            ) as executor:
+            )
 
-                futures = []
+            futures = []
 
-                for index in range(bot_count):
-                    consumer_id = f"bot{index + 1}"
+            for index in range(bot_count):
+                consumer_id = f"bot{index + 1}"
 
-                    futures.append(
-                        executor.submit(
-                            _translate_worker,
-                            job_id,
-                            batches[index],
-                            scheduler,
-                            scheduler_lock,
-                            consumer_id,
-                        )
+                futures.append(
+                    executor.submit(
+                        _translate_worker,
+                        job_id,
+                        batches[index],
+                        scheduler,
+                        scheduler_lock,
+                        stop_event,
+                        consumer_id,
+                    )
+                )
+
+            remaining_futures = set(futures)
+
+            try:
+                while remaining_futures:
+
+                    # Check whether every segment is translated.
+                    pending_now = get_pending_translation_segments(
+                        job_id
                     )
 
-                for future in as_completed(futures):
-                    try:
-                        future.result()
-                    except Exception as exc:
-                        # Keep the job alive. Remaining segments
-                        # will be fetched again from the database.
+                    if not pending_now:
                         print(
-                            "[TRANSLATION WORKER ERROR] "
-                            f"job={job_id}: {exc}"
+                            "[TRANSLATION ALL SEGMENTS READY] "
+                            f"job={job_id}"
                         )
+
+                        # Prevent workers from taking more batches.
+                        stop_event.set()
+
+                        # Finalize without waiting for slow workers.
+                        result = _finalize_translation_job(job_id)
+
+                        executor.shutdown(
+                            wait=False,
+                            cancel_futures=True,
+                        )
+
+                        if result["status"] == "COMPLETED":
+                            print(
+                                f"[TRANSLATION COMPLETE] job={job_id}"
+                            )
+                            return result
+
+                        # Defensive: if completeness changed,
+                        # start another translation cycle.
+                        break
+
+                    done, remaining_futures = wait(
+                        remaining_futures,
+                        timeout=0.5,
+                        return_when=FIRST_COMPLETED,
+                    )
+
+                    for future in done:
+                        try:
+                            future.result()
+                        except Exception as exc:
+                            print(
+                                "[TRANSLATION WORKER ERROR] "
+                                f"job={job_id}: {exc}"
+                            )
+
+            finally:
+                # If workers have already finished, this returns
+                # immediately. Otherwise, they continue in background.
+                executor.shutdown(
+                    wait=not bool(remaining_futures),
+                    cancel_futures=True,
+                )
+
 
             after_pending = get_pending_translation_segments(job_id)
             after_count = len(after_pending)
