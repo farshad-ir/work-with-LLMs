@@ -1830,9 +1830,6 @@ def _get_next_translation_batch(
 
     with scheduler_lock:
 
-        if stop_event.is_set():
-            return None
-
         # Priority 1: batches that have not started yet.
         if scheduler["pending_batches"]:
             batch = scheduler["pending_batches"].pop(0)
@@ -1937,8 +1934,8 @@ def _translate_worker(
                         ]
 
         # Stop immediately when the job is completed.
-        if stop_event.is_set():
-            break
+        # if stop_event.is_set():
+        #    break
 
         # Get another normal batch or duplicate an active one.
         batch = _get_next_translation_batch(
@@ -2258,7 +2255,7 @@ def resume_translation_job(job_id: str) -> dict:
                         )
 
                         # Prevent workers from taking more batches.
-                        stop_event.set()
+                        # stop_event.set()
 
                         # Finalize without waiting for slow workers.
                         result = _finalize_translation_job(job_id)
