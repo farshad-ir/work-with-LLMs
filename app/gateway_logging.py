@@ -1,7 +1,9 @@
+
 import os
 import tempfile
 from pathlib import Path
 from threading import Lock
+
 from app.config import get_env_value
 
 _SHORT_LOG_LOCK = Lock()
@@ -12,6 +14,7 @@ def log_model_usage(
     model: str,
     provider: str,
     value: int | str,
+    status_event: str | None = None,
 ) -> None:
 
     enabled = get_env_value(
@@ -24,7 +27,13 @@ def log_model_usage(
     log_dir = Path(__file__).resolve().parent.parent / "logs"
     log_path = log_dir / "gateway.log"
 
-    fields = [value, consumer, provider, model]
+    fields = [
+        value if status_event is None else status_event,
+        consumer,
+        provider,
+        model,
+    ]
+
     fields = [
         str(item).replace(",", "_").replace("\n", " ")
         for item in fields
@@ -32,19 +41,21 @@ def log_model_usage(
 
     value = fields[0]
 
-    if value == "provider_connection_error":
-        value = "(WebErr)"
-    elif value.isdigit():
-        if len(value) == 3 and value[0] in ("4", "5"):
+    if status_event is None:
+
+        if value == "provider_connection_error":
+            value = "(WebErr)"
+        elif value.isdigit():
+            if len(value) == 3 and value[0] in ("4", "5"):
+                value = f"({value})"
+            else:
+                value = f"{int(value):,}"
+        elif value in ("TiOut", "WebErr"):
             value = f"({value})"
-        else:
-            value = f"{int(value):,}"
-    elif value in ("TiOut", "WebErr"):
-        value = f"({value})"
-    elif value.startswith("(") and value.endswith(")"):
-        pass
-    elif value:
-        value = f"({value[:8]})"
+        elif value.startswith("(") and value.endswith(")"):
+            pass
+        elif value:
+            value = f"({value[:8]})"
 
     new_line = (
         f"{value:<10} "
