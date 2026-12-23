@@ -2002,6 +2002,7 @@ def _get_next_translation_batch(
 
 
 
+
 def _translate_worker(
     job_id: str,
     first_batch: list[dict],
@@ -2022,6 +2023,7 @@ def _translate_worker(
 
     results = []
     batch = first_batch
+    first_batch_started = False
 
     while batch is not None:
 
@@ -2029,6 +2031,19 @@ def _translate_worker(
             item["part_id"] for item in batch
         )
         batch_id = make_batch_id(batch)
+
+        # The initial batch was already registered
+        # in resume_translation_job().
+        # Register every subsequently acquired batch here.
+        if first_batch_started:
+            record_bot_event(
+                job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
+            )
+            record_job_event(
+                job_id, "BATCH_ASSIGNED", consumer_id, batch_id
+            )
+
+        first_batch_started = True
 
         # The worker has started processing this batch.
         record_bot_event(
@@ -2106,9 +2121,6 @@ def _translate_worker(
     )
 
     return results
-
-
-
 def _finalize_translation_job(job_id: str) -> dict:
     """
     Build final files only after every segment is translated.
