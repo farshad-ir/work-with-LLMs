@@ -658,6 +658,7 @@ def select_next_model(consumer_id: str) -> dict[str, Any] | None:
     
     return None
 
+
 @_rotation_locked
 def record_request_result(
     model_key: str,
@@ -668,8 +669,9 @@ def record_request_result(
     error_type: str | None = None,
     error_message: str | None = None,
     *,
-    consumer_id: str,  
+    consumer_id: str,
 ) -> dict[str, Any]:
+
     catalog = _load_catalog()
     state = _load_state()
 
@@ -686,9 +688,13 @@ def record_request_result(
     previous_status = model.get("test_status")
     was_confirmed_turn = previous_status == "confirmed_in_progress"
 
+    status_from = None
+    status_to = None
+    status_reason = None
+
     input_chars = max(0, int(input_chars))
     output_chars = max(0, int(output_chars))
-    
+
     if success:
         previous_chars = model.get("lifetime_chars") or 0
 
@@ -722,19 +728,35 @@ def record_request_result(
     test_finished = ends_model_test or reached_limit
 
     if test_finished:
-        if int(model.get("lifetime_chars") or 0) >= CONFIRMED_MODEL_ENTRY_CHARS:
+
+        status_from = {
+            "in_progress": "untested",
+            "confirmed_in_progress": "confirmed",
+        }.get(previous_status, previous_status)
+
+        if (
+            int(model.get("lifetime_chars") or 0)
+            >= CONFIRMED_MODEL_ENTRY_CHARS
+        ):
             model["test_status"] = "confirmed"
             model["failure_at"] = None
+
+            status_to = "confirmed"
+            status_reason = "OK"
+
         else:
             model["test_status"] = "failed"
             model["failure_at"] = _now()
 
-        if state["current_model_by_consumer"].get(consumer_id) == result_key:
+            status_to = "failed"
+            status_reason = error_type or "LOW"
+
+        if (
+            state["current_model_by_consumer"].get(consumer_id)
+            == result_key
+        ):
             state["current_model_by_consumer"][consumer_id] = None
-    
 
-
-    # Only ordinary model tests contribute to ordinary round completion.
     terminal_statuses = {"confirmed", "failed"}
 
     if (
@@ -752,14 +774,21 @@ def record_request_result(
     return {
         "model_key": result_key,
         "success": bool(success),
+        "test_finished": bool(test_finished),
+        "status_from": status_from,
+        "status_to": status_to,
+        "status_reason": status_reason,
         "lifetime_chars": model.get("lifetime_chars"),
         "successful_requests": model.get("successful_requests", 0),
         "failed_requests": model.get("failed_requests", 0),
         "output_chars": model.get("output_chars", 0),
         "test_status": model.get("test_status"),
-        "current_model_key": state["current_model_by_consumer"].get(consumer_id),
+        "current_model_key": state["current_model_by_consumer"].get(
+            consumer_id
+        ),
         "finished": state.get("finished", False),
     }
+
 
 @_rotation_locked
 def get_rotation_status() -> dict[str, Any]:
