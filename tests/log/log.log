@@ -1,198 +1,663 @@
-Investigation complete. No files were modified — read-only. Here is the full report.
+(.venv311) [yhkcinki@nhs03 work-with-LLMs]$
+(.venv311) [yhkcinki@nhs03 work-with-LLMs]$
+(.venv311) [yhkcinki@nhs03 work-with-LLMs]$ git diff translator-baseline-2c6766f test/debate-translator-1022c51 -- app/debate_translator.py
+diff --git a/app/debate_translator.py b/app/debate_translator.py
+index ee312da..89063e9 100644
+--- a/app/debate_translator.py
++++ b/app/debate_translator.py
+@@ -1,19 +1,27 @@
++
+ from __future__ import annotations
++import time
+ import os
+ import json
+ import re
+ import hashlib
+ import sqlite3
+ import uuid
++import shutil
 
-# Translation Engine Performance Investigation
+ from datetime import datetime, timezone
+ from pathlib import Path
+ from typing import Optional
+-from concurrent.futures import ThreadPoolExecutor, as_completed
++
+ from app.mt5_thinker_room import consult_mt5
+-from queue import Queue, Empty
+-import time
+-import shutil
++from concurrent.futures import (
++    ThreadPoolExecutor,
++    FIRST_COMPLETED,
++    wait,
++)
++from threading import Event, Lock
++
++
 
-## A. Execution Flow Map
+ # ============================================================
+ # CONFIGURATION
+@@ -51,6 +59,52 @@ def get_connection() -> sqlite3.Connection:
+     conn.execute("PRAGMA journal_mode = WAL")
+     return conn
 
-Entry path (all line numbers 1-indexed):
++def record_bot_event(
++    job_id: str,
++    batch_id: str,
++    bot_id: str,
++    event: str,
++) -> None:
++    with get_connection() as conn:
++        conn.execute(
++            """
++            INSERT INTO bot_events (
++                job_id, batch_id, bot_id, event, event_time
++            )
++            VALUES (?, ?, ?, ?, ?)
++            """,
++            (
++                job_id,
++                batch_id,
++                bot_id,
++                event,
++                utc_now(),
++            ),
++        )
++
++
++def record_job_event(
++    job_id: str,
++    event: str,
++    bot_id: str = None,
++    batch_id: str = None,
++) -> None:
++    with get_connection() as conn:
++        conn.execute(
++            """
++            INSERT INTO job_events (
++                job_id, batch_id, bot_id, event, event_time
++            )
++            VALUES (?, ?, ?, ?, ?)
++            """,
++            (
++                job_id,
++                batch_id,
++                bot_id,
++                event,
++                utc_now(),
++            ),
++        )
+ def load_market_glossary() -> list[dict]:
+     """Load the authoritative glossary from the market database."""
 
-1. Job submission — submit_content() at app/debate_translator.py:237 inserts a QUEUED job; process_next_job() at app/debate_translator.py:1517 claims it, cooks raw Markdown (source_to_markdown at 670), extracts segments (extract_translation_segments at 1225), and marks the job COOKED via complete_job() at 392. Called from _run_local_debate_translation() at app/mt5_delivery.py:543.
-2. Orchestration — resume_translation_job() at app/debate_translator.py:2136:
-   - claim_translation_job() at 1192: one UPDATE claim (rowcount-gated, so two resuming processes cannot both claim).
-   - Outer while True cycle (2153): fetch pending segments (get_pending_translation_segments() at 1085), build sequential batches via partition_segments() at 1413 (max 1200 words per batch, TRANSLATION_BATCH_MAX_WORDS at 1075), cap workers at bot_count = min(15, len(batches)) (2196).
-   - Per cycle: build a scheduler dict {"pending_batches": ..., "active_batches": {...}} (2198–2203), create a per-cycle scheduler_lock (2205) and a per-worker ThreadPoolExecutor(max_workers=bot_count) (2220). Each worker _translate_worker() (1864) gets its first batch; the main thread runs a supervisor loop calling wait(remaining_futures, timeout=0.5, FIRST_COMPLETED) (2269) while repeatedly re-reading the DB for pending segments.
-   - When no pending remain: _finalize_translation_job() at 1953 (splice translated segments back in offset order, write translated.md/debate_theory.md/room_log.md, mark job COMPLETED), then executor.shutdown(wait=False, cancel_futures=True).
-   - No-progress cycles: time.sleep(3) at 2168, 2180, 2322; retry loop is intentionally unbounded (comment at 2317).
-3. Worker batch loop — _translate_worker() at app/debate_translator.py:1864:
-   - translate_batch() at 1722 → builds prompt with per-batch glossary (get_job_glossary() at 84), calls consult_mt5() with a stable per-worker consumer_id (bot1…bot15, assigned at 2231–2232).
-   - Parses answer (parse_partial_json_array() at 1453), persists each valid part with save_translated_segment() at 1127 (first valid result wins; rowcount-gated UPDATE).
-   - After each attempt (success or failure), releases the active-batch registry entry under scheduler_lock (1922–1934), then grabs the next batch via _get_next_translation_batch() at 1820 (1831): new pending batch first, or duplicate an active batch at most twice (attempts_started < 2, 1848).
-4. Model selection + HTTP — consult_mt5() at app/mt5_thinker_room.py:159:
-   - while True loop (185). For consumer_id starting with bot, under _BOT_MODEL_SELECTION_LOCK (188): select_next_model(consumer_id) (file I/O, see below) then time.sleep(1) (194) while still holding the lock.
-   - If None: sleep 1s, loop (199).
-   - One HTTP request per iteration: httpx.post(...) (291) with timeout=httpx.Timeout(180.0, connect=15.0); response_attempts = 1 (286) — no HTTP-level retry.
-   - Success → _record_result(success=True, ...) (394) → return.
-   - Failure → classify (_classify_mt5_error() at 39), transient (timeout/connection) failures are tolerated up to 3 consecutive per model (421–434: ends_model_test = not is_transient or transient_attempt >= 3), _record_result(success=False, ends_model_test) (445), then time.sleep(1) (455) outside the lock, and loop back to model selection.
-   - Note: consult_mt5 never returns failure — it loops until a model succeeds; translate_batch's RuntimeError("unsuccessful response") path (1749) is effectively unreachable.
-5. Model catalog — app/model_rotation.py:
-   - _ROTATION_LOCK = RLock() (37) guards select_next_model() (473) and record_request_result() (662) via the _rotation_locked decorator.
-   - Each selection/record reads and rewrites two JSON files: data/large_catalog.json and data/rotation_state.json, through _write_json() (63) which writes .tmp + atomic replace() (87, 124). select_next_model can call _save_catalog/_save_state multiple times per call; record_request_result always does (818–820).
-   - Assignments persist per consumer_id in state["current_model_by_consumer"] (e.g., 519, 563, 615, 644): a bot keeps the same in_progress model across cycles until its test finishes; None when finished.
+@@ -105,7 +159,6 @@ def get_job_glossary(job_id: str) -> list[dict]:
+ # DATABASE INITIALIZATION
+ # ============================================================
 
-## B. Lock Inventory
+-
+ def init_db() -> None:
+     """Create the database and required tables."""
 
-Lock 1: _BOT_MODEL_SELECTION_LOCK — app/mt5_thinker_room.py:14, plain threading.Lock().
+@@ -171,6 +224,34 @@ def init_db() -> None:
 
-- Acquired: consult_mt5() line 188, only for bot* consumers.
-- Held across: select_next_model() (two JSON file reads; up to two JSON file writes + rotation-group advance in the common untested-model case) and time.sleep(1) (194) — a full second per worker, serialized across all 15 bots.
-- Impact: strictly serializes every worker's model handshake. A round of 15 workers costs ≥15 s of pure serialized latency even when every model is already assigned; all other workers queue behind it.
+             CREATE INDEX IF NOT EXISTS idx_segments_job
+             ON segments(job_id, sequence);
++
++
++            CREATE TABLE IF NOT EXISTS bot_events (
++                id INTEGER PRIMARY KEY AUTOINCREMENT,
++                job_id TEXT NOT NULL,
++                batch_id TEXT,
++                bot_id TEXT NOT NULL,
++                event TEXT NOT NULL,
++                event_time TEXT NOT NULL
++            );
++
++
++            CREATE INDEX IF NOT EXISTS idx_bot_events_job
++            ON bot_events(job_id);
++
++
++            CREATE TABLE IF NOT EXISTS job_events (
++                id INTEGER PRIMARY KEY AUTOINCREMENT,
++                job_id TEXT NOT NULL,
++                batch_id TEXT,
++                bot_id TEXT,
++                event TEXT NOT NULL,
++                event_time TEXT NOT NULL
++            );
++
++
++            CREATE INDEX IF NOT EXISTS idx_job_events_job
++            ON job_events(job_id);
+             """
+         )
 
-Lock 2: _ROTATION_LOCK (RLock) — app/model_rotation.py:37.
+@@ -221,11 +302,17 @@ def init_db() -> None:
+             conn.execute(
+                 "ALTER TABLE segments ADD COLUMN model_key TEXT"
+             )
+-
++
++
++
++
++
++
+ # ============================================================
+ # SUBMIT NEW DEBATE
+ # ============================================================
 
-- Held inside the same critical section (it is the inner lock of _BOT_MODEL_SELECTION_LOCK), so it compounds Lock 1. Non-bot consumers (MT5 gateway path, app/mt5_delivery.py:933) contend on this lock alone.
++
+ def submit_content(
+     source_name: str,
+     raw_content: str,
+@@ -252,6 +339,11 @@ def submit_content(
+             ).fetchall()
+         ]
 
-Lock 3: scheduler_lock — created per cycle at app/debate_translator.py:2205.
++        # Clear statistics from the previous job.
++        conn.execute("DELETE FROM bot_events")
++        conn.execute("DELETE FROM job_events")
++
++        # Remove previous jobs and their related data.
+         conn.execute("DELETE FROM jobs")
 
-- Acquired: _get_next_translation_batch() line 1831 (pop pending batch / duplicate active batch) and _translate_worker() line 1922 (decrement active_count, delete entry).
-- Held across: in-memory dict ops only — cheap. Not a bottleneck.
-- Design gap: active_batches counts started attempts but has no outcome tracking; a batch whose attempts all failed re-enters the pending pool only on the next outer cycle, where it is rebuilt from scratch.
+         conn.execute(
+@@ -275,6 +367,17 @@ def submit_content(
+             (job_id, raw_content, now),
+         )
 
-Lock 4: GIL — implicitly serializes all Python bytecode. Relevant because the whole batch loop is Python-side: prompt building, json.dumps, parse_partial_json_array, 15 per-segment save_translated_segment calls.
++        # Record submission of the new job.
++        conn.execute(
++            """
++            INSERT INTO job_events (
++                job_id, event, event_time
++            )
++            VALUES (?, ?, ?)
++            """,
++            (job_id, "JOB_SUBMITTED", now),
++        )
++
+     for old_id in old_job_ids:
+         old_dir = TRANSLATIONS_DIR / old_id
+         if old_dir.exists():
+@@ -292,6 +395,7 @@ def submit_content(
 
-## C. Error and Retry Analysis
 
-| Error category | Classification (_classify_mt5_error, 39–99) | Tolerance | Disqualification | Retry of same request | Batch retained | Additional delay | Other workers affected |
-|---|---|---|---|---|---|---|---|
-| HTTP 4xx/5xx | code as string | 1 | Yes, immediate | No | Yes | sleep(1) @455 | Only via lock queueing |
-| Timeout | TiOut | Up to 3 consecutive | After 3rd | No | Yes | sleep(1) each | Only via lock queueing |
-| Connection/proxy | WebErr | Up to 3 consecutive | After 3rd | No | Yes | sleep(1) each | Only via lock queueing |
-| Malformed/invalid JSON | BadJSN | 1 | Yes, immediate | No | Yes | sleep(1) | Only via lock queueing |
-| Structure/part-ID mismatch | Format | 1 | Yes, immediate | No | Yes | sleep(1) | Only via lock queueing |
-| Config/disabled provider | Config | 1 | Yes | No | Yes | sleep(1) | Only via lock queueing |
-| Partial JSON (some IDs missing) | — | n/a | No | n/a | translate_batch (1746–1770): valid parts saved, missing parts stay pending and are retried next cycle | — | No |
-| MT5_REJECTED_MODEL (nemotron safety model, 248–252) | Other | 1 | Yes | No | Yes | sleep(1) | Yes — and it repeats every cycle because select_next_model re-picks it (see Discrepancy 4) |
 
-After any error the worker loops to select a model (possibly the same assigned one for transient classes, possibly the next untested model) — so a failed batch is retried on the next available model within the same consult_mt5 call, as intended. No request-level retry exists. The "no three-consecutive-failures" rule is violated for the two transient classes (tolerance is exactly 3, lines 432–434).
++
+ # ============================================================
+ # CLAIM NEXT JOB
+ # ============================================================
+@@ -377,6 +481,21 @@ def claim_next_job(job_id: Optional[str] = None) -> Optional[dict]:
+         }
 
-## D. Bottleneck Ranking
 
-Definite issues (established in code):
++
++
++def make_batch_id(batch: list[dict]) -> str:
++    return "-".join(
++        str(item["part_id"])
++        for item in batch
++    )
++
++
++
++
++
++
++
++
+ # ============================================================
+ # COMPLETE JOB
+ # ============================================================
+@@ -1115,6 +1234,7 @@ def get_pending_translation_segments(job_id: str) -> list[dict]:
+         for row in rows
+     ]
 
-1. time.sleep(1) inside _BOT_MODEL_SELECTION_LOCK (mt5_thinker_room.py:194) while model selection performs file I/O inside the lock. Serializes all workers' handshakes; ~15 s minimum per 15-worker round; grows further when select_next_model triggers multi-file writes.
-2. time.sleep(1) after every error (455) plus the 3-consecutive transient-failure tolerance (421–434): a timing-out model costs up to 3×(180 s timeout + 1 s + lock time) before it is disqualified, blocking its worker's batch for ~9+ minutes of wall time per attempt.
-3. Per-cycle ThreadPoolExecutor + scheduler + re-reads (debate_translator.py:2151–2320): workers die at cycle end; each cycle re-reads all pending rows, re-partitions, and when there's no progress the main loop sleep(3)s. get_pending_translation_segments is called every 0.5 s in the supervisor loop (2257) even while workers are busy — 15×/s of full table scans that each open a new SQLite connection (get_connection, 52).
-4. Stale consumer_id model bindings (below, Discrepancy 4): bot* consumers are re-created identically every cycle but current_model_by_consumer persists; when a cycle's consult_mt5 exits, the binding may already point at a re-selected or re-confirmed model, so the next cycle starts on a model different from the one that just produced its last result, and the 1-second post-success sleep (194) runs on stale assignments.
-5. Duplicate-batch re-entry: _get_next_translation_batch (1820–1861) allows a second attempt on an active batch even when the first attempt just failed on an error — the duplication is outcome-blind.
-6. _save_catalog/_save_state JSON rewrite under RLock: select_next_model (473–660) can write both files twice in one call; record_request_result (662–820) always writes both. Every worker's handshake and every result registration is serialized on these file writes.
-7. save_translated_segment per-segment connections: each of 15 segments opens a fresh connection with timeout=30, PRAGMA journal_mode=WAL, PRAGMA foreign_keys=ON (1138–1164); combined with 15 concurrent workers all writing to the same WAL DB, this is a measurable but likely small source of SQLITE_BUSY retries.
++
+ def save_translated_segment(
+     job_id: str,
+     part_id: int,
+@@ -1124,8 +1244,9 @@ def save_translated_segment(
+     """
+     Save one valid translation.
 
-Potential bottlenecks (runtime measurement required):
-8. SQLite concurrent-write behavior on the translation DB: get_connection (52) opens with timeout=30 and WAL; under 15 writers there will be occasional SQLITE_BUSY waits. Delivery DB (app/mt5_delivery.py:43–60) uses PRAGMA busy_timeout=30000 and synchronous=FULL — the translation DB has no explicit busy_timeout and no explicit synchronous setting (defaults to FULL in non-WAL, NORMAL in WAL; needs verification on the live file).
-9. Provider rate limits: no per-provider rate-limit or artificial delay is present in the code (confirmed by grep for sleep|rate|limit|concurren|semaphore|Semaphore). Effective concurrency is limited only by bot_count = min(15, len(batches)) (2196) and batch size (1200 words each, 1075). No provider-imposed 429 handling — a 429 is classified as an HTTP status and disqualifies the model.
-10. Model-selection file I/O size: data/large_catalog.json and rotation_state.json grow with catalog size; per-call read+parse+rewrite under lock scales with the catalog.
+-    True means the database confirmed the update.
+-    False means this part remains pending.
++    The first valid result wins.
++    Results are rejected if the segment is already translated
++    or if the job is no longer TRANSLATING.
+     """
 
-Not supported by current evidence:
+     if not isinstance(translated_text, str):
+@@ -1147,6 +1268,17 @@ def save_translated_segment(
+                     model_key = ?
+                 WHERE job_id = ?
+                   AND sequence = ?
++                  AND (
++                        COALESCE(status, '') != 'TRANSLATED'
++                        OR translated_text IS NULL
++                        OR TRIM(translated_text) = ''
++                  )
++                  AND EXISTS (
++                      SELECT 1
++                      FROM jobs
++                      WHERE jobs.id = segments.job_id
++                        AND jobs.status = 'TRANSLATING'
++                  )
+                 """,
+                 (
+                     translated_text,
+@@ -1168,7 +1300,6 @@ def save_translated_segment(
 
-- Two simultaneous resume_translation_job executions (explicitly out of scope per the established requirements).
-- A model "indirectly blocking" other workers beyond lock queueing: consult_mt5 failure paths never touch shared state that other workers depend on except via the rotation lock; a slow model only delays its own worker.
 
-## E. Discrepancies vs. Established Design
 
-1. Model-allocation lock extends to sleep, not HTTP — the requirement says the lock must not extend to HTTP or waiting; the code does not do that, but it does hold the lock through a 1-second sleep (194). Discrepancy: sleep inside the lock. Fix: move time.sleep(1) outside the with _BOT_MODEL_SELECTION_LOCK: block (194).
-2. "First error, including timeout, must immediately disqualify" — the code tolerates up to 3 consecutive timeouts/connection errors (421–434). Fix: set ends_model_test = True on any first transient failure, or at minimum on the first timeout; drop the 3-strike counter.
-3. "Do not perform lengthy retries against a failing model" — the 3-strike tolerance plus per-failure sleep(1) and the unbounded while True in resume_translation_job (2153–2334) together mean a dead model can stall the worker for minutes per attempt and the cycle will re-attempt it on resume. Fix: disqualify on first error and add a per-cycle attempt cap.
-4. "Model assignments persist by consumer_id" — this is by design, but the 1-second post-success sleep (194) means the bot's assignment can be silently re-pointed by another bot's select_next_model between the handshake and the actual HTTP call, so the assignment the HTTP request was made on may differ from what record_request_result later attributes the result to. Fix: capture the model_key at selection time and key the record call on that captured key.
-5. "Worker retrieves a batch; model is allocated; request is submitted; then the worker waits independently" — the current code holds the rotation lock across select_next_model's file I/O, so the "independent wait" phase is not independent from the allocation phase for all workers. Fix: shrink the lock to the in-memory decision only; move JSON I/O out of the critical section, or use a single-writer pattern where one thread owns the file and other threads wait on a condition variable.
-6. scheduler_lock is per-cycle, but the duplication rule in _get_next_translation_batch is outcome-blind — it will re-assign a batch whose first attempt just failed. Fix: record success/failure in active_batches and only duplicate on failure or timeout, not on success.
+-
+ def claim_translation_job(job_id: str) -> bool:
+     """
+     Claim a cooked, failed, or interrupted translation job.
+@@ -1699,6 +1830,7 @@ def build_batch_translation_prompt(
 
-## F. Proposed Architecture
 
-Keep the two-phase split but make the handshake fast and the HTTP phase fully concurrent:
 
-Per-cycle (main thread):
-  1. claim / get pending / partition → batches, bot_count
-  2. Start one long-lived ThreadPoolExecutor (created once at process
-     start, not per cycle) with bot_count workers.
++
+ def translate_batch(
+     job_id: str,
+     batch: list[dict],
+@@ -1718,11 +1850,21 @@ def translate_batch(
+             "requested_count": 0,
+         }
 
-Per-worker:
-  Phase 1 – allocate (serialized, cheap):
-    with allocation_lock:                       # in-memory only
-      model = rotation.select(consumer_id)      # reads state dict,
-      # does NOT read/write JSON files
-    rotation_committer.enqueue(model, consumer_id)  # single-writer
-                                                   # thread owns JSON I/O
-    # no sleep in lock
-    # wait for committer ack (short, bounded)
++    batch_id = make_batch_id(batch)
++
+     prompt = build_batch_translation_prompt(
+         batch,
+         glossary=get_job_glossary(job_id),
+     )
 
-  Phase 2 – translate (fully concurrent, no shared lock):
-    response = httpx.post(..., timeout=180s)    # independent
-    if success:
-        rotation_committer.enqueue(result)       # single-writer JSON
-        persist segments to SQLite (per-worker, no lock)
-    if error:
-        rotation_committer.enqueue(disqualification)
-        disqualify model permanently for this cycle
-        # no retry, no sleep, next batch immediately
-        next_batch = scheduler.next(consumer_id)  # scheduler_lock only
-        continue to Phase 1
++    # The request is about to enter the MT5 gateway.
++    record_bot_event(
++        job_id, batch_id, consumer_id, "MT5_REQUEST_STARTED"
++    )
++    record_job_event(
++        job_id, "MT5_REQUEST_STARTED", consumer_id, batch_id
++    )
++
+     response = consult_mt5(
+         inquiry={
+             "question": prompt,
+@@ -1733,6 +1875,14 @@ def translate_batch(
+         consumer_id=consumer_id,
+     )
 
-Phase 3 – finalize (main thread):
-    after all segments persisted:
-    _finalize_translation_job(job_id)
++    # The MT5 gateway has returned a response.
++    record_bot_event(
++        job_id, batch_id, consumer_id, "MT5_RESPONSE_RECEIVED"
++    )
++    record_job_event(
++        job_id, "MT5_RESPONSE_RECEIVED", consumer_id, batch_id
++    )
++
+     if not isinstance(response, dict) or not response.get("success"):
+         raise RuntimeError(
+             f"{consumer_id} returned an unsuccessful response."
+@@ -1783,9 +1933,18 @@ def translate_batch(
+             model_key=model_key,
+         ):
+             saved_count += 1
+-
++
+     missing_ids = sorted(requested_ids - seen_ids)
 
-Concrete changes:
++    # Record a successful save only when at least one part was saved.
++    if saved_count > 0:
++        record_bot_event(
++            job_id, batch_id, consumer_id, "BATCH_SAVED"
++        )
++        record_job_event(
++            job_id, "BATCH_SAVED", consumer_id, batch_id
++        )
++
+     return {
+         "consumer_id": consumer_id,
+         "model_key": model_key,
+@@ -1796,31 +1955,111 @@ def translate_batch(
 
-- Move time.sleep(1) out of the lock (194, 199). If a pacing delay is genuinely needed, put it in a per-worker backoff outside the lock and make it conditional (only after an error, not after success).
-- Single-writer commit for JSON: one background thread owns large_catalog.json + rotation_state.json; all select_next_model / record_request_result calls enqueue operations and wait on a threading.Event for acknowledgment. The critical section becomes an in-memory dict mutation, not a file I/O. This preserves the "sequential and safe" requirement for model registration while eliminating the file I/O under lock.
-- Immediate disqualification on first error: change ends_model_test (432–434) to not is_transient — i.e., any failure (transient or permanent) ends the model's test. This matches the "first error disqualifies" requirement and removes the 3-strike retry.
-- Outcome-aware batch duplication: add a failed: bool field to active_batches entries; _get_next_translation_batch only duplicates on failed=True, and only once, so a successful batch is not retried by a second worker.
-- Single long-lived executor: create the ThreadPoolExecutor once at module load (or at resume_translation_job entry, shared across cycles). This eliminates per-cycle thread creation/destruction and makes the "time between completing one batch and starting the next" approach zero.
-- Cap per-cycle attempts: when a model is disqualified mid-cycle, the worker should immediately move to the next batch without sleeping; if no untested model remains, the cycle exits and the main loop's sleep(3) is the only pacing. Remove the unbounded retry by adding a max_cycles cap or a no_progress_streak counter.
-- SQLite tuning: add PRAGMA busy_timeout = 30000 to get_connection() (52) to match the delivery DB; consider PRAGMA synchronous = NORMAL for the WAL translation DB (delivery DB uses FULL, which is slower under concurrent writers).
-- Suppress the 0.5-s polling of get_pending_translation_segments (2257) when no worker has finished since the last check; instead call it only when a future completes.
 
-No change to: consumer_id persistence across cycles, the per-consumer_id binding in current_model_by_consumer, the rotation group order, or the "two resume_translation_job not running simultaneously" assumption.
 
-## G. Instrumentation and Measurement Plan
++
++
++def _get_next_translation_batch(
++    scheduler: dict,
++    scheduler_lock: Lock,
++    stop_event: Event,
++) -> Optional[list[dict]]:
++    """
++    Get the next normal batch first.
++    If no normal batch remains, duplicate one active batch.
++    Each batch can be started at most twice per cycle.
++    """
++
++    with scheduler_lock:
++
++        # Priority 1: batches that have not started yet.
++        if scheduler["pending_batches"]:
++            batch = scheduler["pending_batches"].pop(0)
++
++            batch_key = tuple(
++                item["part_id"] for item in batch
++            )
++
++            scheduler["active_batches"][batch_key] = {
++                "batch": batch,
++                "attempts_started": 1,
++                "active_count": 1,
++            }
++
++            return batch
++
++        # Priority 2: duplicate an active batch once.
++        for batch_key, entry in scheduler["active_batches"].items():
++
++            if (
++                entry["active_count"] > 0
++                and entry["attempts_started"] < 2
++            ):
++                entry["attempts_started"] += 1
++                entry["active_count"] += 1
++
++                return entry["batch"]
++
++        return None
++
++
++
++
+ def _translate_worker(
+     job_id: str,
+     first_batch: list[dict],
+-    batch_queue: Queue,
++    scheduler: dict,
++    scheduler_lock: Lock,
++    stop_event: Event,
+     consumer_id: str,
+ ) -> list[dict]:
+     """
+     Process assigned batches.
 
-Add structured timing around each phase so the actual bottleneck is measured, not assumed:
+-    A failed batch does not terminate this worker.
+-    Its untranslated parts will be picked up by the next
+-    outer translation cycle.
++    Normal queued batches have priority.
++    When the queue is empty, a worker may duplicate
++    one still-active batch.
++
++    Each batch is started at most twice per cycle.
+     """
 
-Per-worker metrics (logged per batch, structured JSON line):
+     results = []
+     batch = first_batch
++    first_batch_started = False
 
-| Metric | Where to measure | Unit |
-|---|---|---|
-| lock_wait_ms | Before/after with _BOT_MODEL_SELECTION_LOCK: (188) | ms |
-| model_select_ms | Before/after select_next_model call (inside lock) | ms |
-| file_io_ms | Inside select_next_model and record_request_result (time _load_catalog, _load_state, _save_catalog, _save_state) | ms |
-| http_ms | Before/after httpx.post (291–297) | ms |
-| record_result_ms | Before/after _record_result call (394, 445) | ms |
-| save_segment_ms | Before/after save_translated_segment (per segment) | ms |
-| sleep_ms | Total time spent in time.sleep calls per worker per batch | ms |
-| batch_cycle_ms | Total wall time from start of batch N to start of batch N+1 | ms |
-| error_type | Classification string from _classify_mt5_error | enum |
-| model_key | Model that was used / failed | string |
-| attempts_on_batch | How many times this batch was started | int |
+     while batch is not None:
 
-Per-cycle metrics (main thread):
++        batch_key = tuple(
++            item["part_id"] for item in batch
++        )
++        batch_id = make_batch_id(batch)
++
++        # The initial batch was already registered
++        # in resume_translation_job().
++        # Register every subsequently acquired batch here.
++        if first_batch_started:
++            record_bot_event(
++                job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
++            )
++            record_job_event(
++                job_id, "BATCH_ASSIGNED", consumer_id, batch_id
++            )
++
++        first_batch_started = True
++
++        # The worker has started processing this batch.
++        record_bot_event(
++            job_id, batch_id, consumer_id, "BATCH_RECEIVED"
++        )
++        record_job_event(
++            job_id, "BATCH_RECEIVED", consumer_id, batch_id
++        )
++
+         try:
+             result = translate_batch(
+                 job_id=job_id,
+                 batch=batch,
+                 consumer_id=consumer_id,
+             )
++
+             results.append(result)
 
-| Metric | Where | Unit |
-|---|---|---|
-| cycle_wall_ms | From cycle += 1 to cycle += 1 of next iteration | ms |
-| pending_scan_ms | get_pending_translation_segments duration | ms |
-| polling_count | How many times the 0.5-s poll ran before a worker finished | int |
-| no_progress_sleeps | Count of sleep(3) invocations | int |
+             print(
+@@ -1832,25 +2071,56 @@ def _translate_worker(
+             )
 
-Per-process metrics:
+         except Exception as exc:
++            record_bot_event(
++                job_id, batch_id, consumer_id, "BATCH_FAILED"
++            )
++            record_job_event(
++                job_id, "BATCH_FAILED", consumer_id, batch_id
++            )
++
+             print(
+                 "[TRANSLATION BATCH ERROR] "
+                 f"worker={consumer_id}: {exc}"
+             )
++
+             results.append({
+                 "consumer_id": consumer_id,
+                 "saved_count": 0,
+                 "error": str(exc),
+             })
 
-- Lock contention: wrap _BOT_MODEL_SELECTION_LOCK.acquire() with a timeout and count how often a worker had to wait >500 ms (this tells you whether the lock is actually contended or just serializing 15 workers sequentially).
-- SQLite busy: add sqlite3.Connection.set_progress_handler or wrap each save_translated_segment with a try/except sqlite3.OperationalError counter to count SQLITE_BUSY retries.
+-        try:
+-            batch = batch_queue.get_nowait()
+-        except Empty:
+-            batch = None
++        finally:
++            # Release this attempt from the active registry.
++            with scheduler_lock:
 
-Concrete logging snippet shape (no file changes, just the plan):
+-    return results
++                entry = scheduler["active_batches"].get(
++                    batch_key
++                )
 
-ts=... worker=bot3 batch=0012
-  lock_wait_ms=3408 select_ms=12 file_io_ms=8
-  http_ms=4321 record_ms=6
-  save_segment_ms=[3,2,4,1,3] total=13
-  sleep_ms=1000 error_type=TiOut model_key=openrouter:llama-4
-  batch_cycle_ms=18542
++                if entry is not None:
++                    entry["active_count"] -= 1
 
-This makes it immediately visible whether the lock wait dominates (Lock 1 is the top suspect) or whether the 180 s timeout on a dead model is the real cost (in which case Discrepancy 2 — the 3-strike tolerance — is the top priority to fix).
++                    if entry["active_count"] <= 0:
++                        del scheduler["active_batches"][
++                            batch_key
++                        ]
 
-———
++        # Get another normal batch or duplicate an active one.
++        batch = _get_next_translation_batch(
++            scheduler,
++            scheduler_lock,
++            stop_event,
++        )
++
++    # This worker has no more batches to process.
++    record_bot_event(
++        job_id, "", consumer_id, "BOT_IDLE"
++    )
++    record_job_event(
++        job_id, "BOT_IDLE", consumer_id
++    )
++
++    return results
+ def _finalize_translation_job(job_id: str) -> dict:
+     """
+     Build final files only after every segment is translated.
+@@ -2081,12 +2351,39 @@ def resume_translation_job(job_id: str) -> dict:
+                 time.sleep(3)
+                 continue
 
-Top 3 fixes in priority order:
+-            before_count = len(pending)
+-            bot_count = min(5, len(batches))
+-            batch_queue = Queue()
 
-1. Move time.sleep(1) out of _BOT_MODEL_SELECTION_LOCK (194). One-line change; eliminates the serialized-sleep bottleneck.
-2. Disqualify a model on its first error (drop the 3-strike transient tolerance, 421–434). This matches the stated requirement and removes multi-minute stalls on dead models.
-3. Move JSON file I/O out of the rotation lock via a single-writer committer thread, so the lock becomes a pure in-memory operation.
-  Worked for 41m 29s • 2:00 PM
+-            for batch in batches[bot_count:]:
+-                batch_queue.put(batch)
++            before_count = len(pending)
++            bot_count = min(15, len(batches))
++
++            scheduler = {
++                "pending_batches": list(batches[bot_count:]),
++                "active_batches": {},
++            }
++
++            # Register the batches initially assigned to workers.
++            for index, batch in enumerate(batches[:bot_count]):
++
++                batch_key = tuple(
++                    item["part_id"] for item in batch
++                )
++
++                scheduler["active_batches"][batch_key] = {
++                    "batch": batch,
++                    "attempts_started": 1,
++                    "active_count": 1,
++                }
++
++                consumer_id = f"bot{index + 1}"
++                batch_id = make_batch_id(batch)
++
++                record_bot_event(
++                    job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
++                )
++                record_job_event(
++                    job_id, "BATCH_ASSIGNED", consumer_id, batch_id
++                )
++            scheduler_lock = Lock()
++
+
+             print(
+                 "[TRANSLATION CYCLE] "
+@@ -2096,36 +2393,92 @@ def resume_translation_job(job_id: str) -> dict:
+                 f"workers={bot_count}"
+             )
+
+-            with ThreadPoolExecutor(
++
++
++            stop_event = Event()
++
++            executor = ThreadPoolExecutor(
+                 max_workers=bot_count
+-            ) as executor:
++            )
+
+-                futures = []
++            futures = []
+
+-                for index in range(bot_count):
+-                    consumer_id = f"bot{index + 1}"
++            for index in range(bot_count):
++                consumer_id = f"bot{index + 1}"
+
+-                    futures.append(
+-                        executor.submit(
+-                            _translate_worker,
+-                            job_id,
+-                            batches[index],
+-                            batch_queue,
+-                            consumer_id,
+-                        )
++                futures.append(
++                    executor.submit(
++                        _translate_worker,
++                        job_id,
++                        batches[index],
++                        scheduler,
++                        scheduler_lock,
++                        stop_event,
++                        consumer_id,
+                     )
++                )
++
++            remaining_futures = set(futures)
++
++            try:
++                while remaining_futures:
+
+-                for future in as_completed(futures):
+-                    try:
+-                        future.result()
+-                    except Exception as exc:
+-                        # Keep the job alive. Remaining segments
+-                        # will be fetched again from the database.
++                    # Check whether every segment is translated.
++                    pending_now = get_pending_translation_segments(
++                        job_id
++                    )
++
++                    if not pending_now:
+                         print(
+-                            "[TRANSLATION WORKER ERROR] "
+-                            f"job={job_id}: {exc}"
++                            "[TRANSLATION ALL SEGMENTS READY] "
++                            f"job={job_id}"
++                        )
++
++                        # Prevent workers from taking more batches.
++                        # stop_event.set()
++
++                        # Finalize without waiting for slow workers.
++                        result = _finalize_translation_job(job_id)
++
++                        executor.shutdown(
++                            wait=False,
++                            cancel_futures=True,
+                         )
+
++                        if result["status"] == "COMPLETED":
++                            print(
++                                f"[TRANSLATION COMPLETE] job={job_id}"
++                            )
++                            return result
++
++                        # Defensive: if completeness changed,
++                        # start another translation cycle.
++                        break
++
++                    done, remaining_futures = wait(
++                        remaining_futures,
++                        timeout=0.5,
++                        return_when=FIRST_COMPLETED,
++                    )
++
++                    for future in done:
++                        try:
++                            future.result()
++                        except Exception as exc:
++                            print(
++                                "[TRANSLATION WORKER ERROR] "
++                                f"job={job_id}: {exc}"
++                            )
++
++            finally:
++                # If workers have already finished, this returns
++                # immediately. Otherwise, they continue in background.
++                executor.shutdown(
++                    wait=not bool(remaining_futures),
++                    cancel_futures=True,
++                )
++
++
+             after_pending = get_pending_translation_segments(job_id)
+             after_count = len(after_pending)
+
+(.venv311) [yhkcinki@nhs03 work-with-LLMs]$
