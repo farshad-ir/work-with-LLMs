@@ -42,7 +42,6 @@ from app.mt5_delivery import (
     init_mt5_delivery_db,
     register_mt5_request,
     process_mt5_request,
-    recover_mt5_requests,
     get_mt5_response,
     acknowledge_mt5_response,
     RequestConflictError, 
@@ -577,9 +576,6 @@ TEMPLATES_DIR = BASE_DIR / "templates"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_mt5_delivery_db()
-
-    recovery_results = recover_mt5_requests()
-    _gateway_log("[MT5 RECOVERY]", recovery_results)
 
     yield
 
