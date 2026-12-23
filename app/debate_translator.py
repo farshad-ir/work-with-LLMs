@@ -490,52 +490,9 @@ def make_batch_id(batch: list[dict]) -> str:
     )
 
 
-def record_bot_event(
-    job_id: str,
-    batch_id: str,
-    bot_id: str,
-    event: str,
-) -> None:
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT INTO bot_events (
-                job_id, batch_id, bot_id, event, event_time
-            )
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                job_id,
-                batch_id,
-                bot_id,
-                event,
-                utc_now(),
-            ),
-        )
 
 
-def record_job_event(
-    job_id: str,
-    event: str,
-    bot_id: str = None,
-    batch_id: str = None,
-) -> None:
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT INTO job_events (
-                job_id, batch_id, bot_id, event, event_time
-            )
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                job_id,
-                batch_id,
-                bot_id,
-                event,
-                utc_now(),
-            ),
-        )
+
 
 
 
@@ -1976,17 +1933,18 @@ def translate_batch(
             model_key=model_key,
         ):
             saved_count += 1
-
+            
     missing_ids = sorted(requested_ids - seen_ids)
 
-    # Record the batch result after processing the response.
-    record_bot_event(
-        job_id, batch_id, consumer_id, "BATCH_SAVED"
-    )
-    record_job_event(
-        job_id, "BATCH_SAVED", consumer_id, batch_id
-    )
-
+    # Record a successful save only when at least one part was saved.
+    if saved_count > 0:
+        record_bot_event(
+            job_id, batch_id, consumer_id, "BATCH_SAVED"
+        )
+        record_job_event(
+            job_id, "BATCH_SAVED", consumer_id, batch_id
+        )
+        
     return {
         "consumer_id": consumer_id,
         "model_key": model_key,
