@@ -59,6 +59,52 @@ def get_connection() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
+def record_bot_event(
+    job_id: str,
+    batch_id: str,
+    bot_id: str,
+    event: str,
+) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO bot_events (
+                job_id, batch_id, bot_id, event, event_time
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                batch_id,
+                bot_id,
+                event,
+                utc_now(),
+            ),
+        )
+
+
+def record_job_event(
+    job_id: str,
+    event: str,
+    bot_id: str = None,
+    batch_id: str = None,
+) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO job_events (
+                job_id, batch_id, bot_id, event, event_time
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                batch_id,
+                bot_id,
+                event,
+                utc_now(),
+            ),
+        )
 def load_market_glossary() -> list[dict]:
     """Load the authoritative glossary from the market database."""
 
@@ -112,7 +158,6 @@ def get_job_glossary(job_id: str) -> list[dict]:
 # ============================================================
 # DATABASE INITIALIZATION
 # ============================================================
-
 
 def init_db() -> None:
     """Create the database and required tables."""
@@ -179,6 +224,34 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_segments_job
             ON segments(job_id, sequence);
+
+
+            CREATE TABLE IF NOT EXISTS bot_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                batch_id TEXT,
+                bot_id TEXT NOT NULL,
+                event TEXT NOT NULL,
+                event_time TEXT NOT NULL
+            );
+
+
+            CREATE INDEX IF NOT EXISTS idx_bot_events_job
+            ON bot_events(job_id);
+
+
+            CREATE TABLE IF NOT EXISTS job_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                batch_id TEXT,
+                bot_id TEXT,
+                event TEXT NOT NULL,
+                event_time TEXT NOT NULL
+            );
+
+
+            CREATE INDEX IF NOT EXISTS idx_job_events_job
+            ON job_events(job_id);
             """
         )
 
@@ -229,10 +302,16 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE segments ADD COLUMN model_key TEXT"
             )
-            
+
+
+
+
+
+
 # ============================================================
 # SUBMIT NEW DEBATE
 # ============================================================
+
 
 def submit_content(
     source_name: str,
@@ -260,6 +339,11 @@ def submit_content(
             ).fetchall()
         ]
 
+        # Clear statistics from the previous job.
+        conn.execute("DELETE FROM bot_events")
+        conn.execute("DELETE FROM job_events")
+
+        # Remove previous jobs and their related data.
         conn.execute("DELETE FROM jobs")
 
         conn.execute(
@@ -283,6 +367,17 @@ def submit_content(
             (job_id, raw_content, now),
         )
 
+        # Record submission of the new job.
+        conn.execute(
+            """
+            INSERT INTO job_events (
+                job_id, event, event_time
+            )
+            VALUES (?, ?, ?)
+            """,
+            (job_id, "JOB_SUBMITTED", now),
+        )
+
     for old_id in old_job_ids:
         old_dir = TRANSLATIONS_DIR / old_id
         if old_dir.exists():
@@ -297,6 +392,7 @@ def submit_content(
     )
 
     return job_id
+
 
 
 
@@ -383,6 +479,64 @@ def claim_next_job(job_id: Optional[str] = None) -> Optional[dict]:
             "raw_content": row["raw_content"],
             "status": "PROCESSING",
         }
+
+
+
+
+def make_batch_id(batch: list[dict]) -> str:
+    return "-".join(
+        str(item["part_id"])
+        for item in batch
+    )
+
+
+def record_bot_event(
+    job_id: str,
+    batch_id: str,
+    bot_id: str,
+    event: str,
+) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO bot_events (
+                job_id, batch_id, bot_id, event, event_time
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                batch_id,
+                bot_id,
+                event,
+                utc_now(),
+            ),
+        )
+
+
+def record_job_event(
+    job_id: str,
+    event: str,
+    bot_id: str = None,
+    batch_id: str = None,
+) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO job_events (
+                job_id, batch_id, bot_id, event, event_time
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                batch_id,
+                bot_id,
+                event,
+                utc_now(),
+            ),
+        )
+
 
 
 # ============================================================
@@ -1719,6 +1873,7 @@ def build_batch_translation_prompt(
 
 
 
+
 def translate_batch(
     job_id: str,
     batch: list[dict],
@@ -1738,9 +1893,19 @@ def translate_batch(
             "requested_count": 0,
         }
 
+    batch_id = make_batch_id(batch)
+
     prompt = build_batch_translation_prompt(
         batch,
         glossary=get_job_glossary(job_id),
+    )
+
+    # The request is about to enter the MT5 gateway.
+    record_bot_event(
+        job_id, batch_id, consumer_id, "MT5_REQUEST_STARTED"
+    )
+    record_job_event(
+        job_id, "MT5_REQUEST_STARTED", consumer_id, batch_id
     )
 
     response = consult_mt5(
@@ -1751,6 +1916,14 @@ def translate_batch(
             ],
         },
         consumer_id=consumer_id,
+    )
+
+    # The MT5 gateway has returned a response.
+    record_bot_event(
+        job_id, batch_id, consumer_id, "MT5_RESPONSE_RECEIVED"
+    )
+    record_job_event(
+        job_id, "MT5_RESPONSE_RECEIVED", consumer_id, batch_id
     )
 
     if not isinstance(response, dict) or not response.get("success"):
@@ -1806,6 +1979,14 @@ def translate_batch(
 
     missing_ids = sorted(requested_ids - seen_ids)
 
+    # Record the batch result after processing the response.
+    record_bot_event(
+        job_id, batch_id, consumer_id, "BATCH_SAVED"
+    )
+    record_job_event(
+        job_id, "BATCH_SAVED", consumer_id, batch_id
+    )
+
     return {
         "consumer_id": consumer_id,
         "model_key": model_key,
@@ -1813,6 +1994,7 @@ def translate_batch(
         "requested_count": len(requested_ids),
         "missing_ids": missing_ids,
     }
+
 
 
 
@@ -1861,6 +2043,7 @@ def _get_next_translation_batch(
         return None
 
 
+
 def _translate_worker(
     job_id: str,
     first_batch: list[dict],
@@ -1887,6 +2070,15 @@ def _translate_worker(
         batch_key = tuple(
             item["part_id"] for item in batch
         )
+        batch_id = make_batch_id(batch)
+
+        # The worker has started processing this batch.
+        record_bot_event(
+            job_id, batch_id, consumer_id, "BATCH_RECEIVED"
+        )
+        record_job_event(
+            job_id, "BATCH_RECEIVED", consumer_id, batch_id
+        )
 
         try:
             result = translate_batch(
@@ -1906,6 +2098,13 @@ def _translate_worker(
             )
 
         except Exception as exc:
+            record_bot_event(
+                job_id, batch_id, consumer_id, "BATCH_FAILED"
+            )
+            record_job_event(
+                job_id, "BATCH_FAILED", consumer_id, batch_id
+            )
+
             print(
                 "[TRANSLATION BATCH ERROR] "
                 f"worker={consumer_id}: {exc}"
@@ -1933,18 +2132,20 @@ def _translate_worker(
                             batch_key
                         ]
 
-        # Stop immediately when the job is completed.
-        # if stop_event.is_set():
-        #    break
-
         # Get another normal batch or duplicate an active one.
         batch = _get_next_translation_batch(
             scheduler,
             scheduler_lock,
             stop_event,
         )
-        
 
+    # This worker has no more batches to process.
+    record_bot_event(
+        job_id, "", consumer_id, "BOT_IDLE"
+    )
+    record_job_event(
+        job_id, "BOT_IDLE", consumer_id
+    )
 
     return results
 
@@ -2190,7 +2391,7 @@ def resume_translation_job(job_id: str) -> dict:
             }
             
             # Register the batches initially assigned to workers.
-            for batch in batches[:bot_count]:
+            for index, batch in enumerate(batches[:bot_count]):
             
                 batch_key = tuple(
                     item["part_id"] for item in batch
@@ -2202,6 +2403,15 @@ def resume_translation_job(job_id: str) -> dict:
                     "active_count": 1,
                 }
             
+                consumer_id = f"bot{index + 1}"
+                batch_id = make_batch_id(batch)
+            
+                record_bot_event(
+                    job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
+                )
+                record_job_event(
+                    job_id, "BATCH_ASSIGNED", consumer_id, batch_id
+                )
             scheduler_lock = Lock()
         
 
