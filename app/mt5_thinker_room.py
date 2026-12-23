@@ -129,6 +129,7 @@ def _record_result(
             model_name = str(result["model_key"])
             provider_name = ""
 
+        # First, write the ordinary usage/error log line.
         value = (
             result["lifetime_chars"]
             if success
@@ -142,6 +143,39 @@ def _record_result(
             value=value,
         )
 
+        # Then, if this request finished the model test,
+        # write its final status transition to the same log.
+        if result.get("test_finished"):
+            status_codes = {
+                "untested": "U",
+                "confirmed": "C",
+                "failed": "F",
+            }
+
+            status_from = status_codes.get(
+                result.get("status_from"),
+                "?",
+            )
+
+            status_to = status_codes.get(
+                result.get("status_to"),
+                "?",
+            )
+
+            status_reason = result.get("status_reason") or "LOW"
+
+            status_event = (
+                f"{status_from}>{status_to} {status_reason}"
+            )
+
+            log_model_usage(
+                consumer=consumer_id,
+                model=model_name,
+                provider=provider_name,
+                value="",
+                status_event=status_event,
+            )
+
         _gateway_log(
             "[ROTATION] "
             f"model={result['model_key']} "
@@ -154,7 +188,6 @@ def _record_result(
         _gateway_log(
             f"[ROTATION] Could not record result: {exc}"
         )
-
 
 def consult_mt5(
     inquiry: dict,
