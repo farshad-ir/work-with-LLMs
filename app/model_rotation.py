@@ -769,6 +769,10 @@ def record_request_result(
     _initialize_model_fields(model)
 
     previous_status = model.get("test_status")
+    is_fixed_assignment = (
+        model.get("fixed_assignment") is True
+        and model.get("fixed_assignment_bot") == consumer_id
+    )
     was_confirmed_turn = previous_status == "confirmed_in_progress"
 
     status_from = None
@@ -808,37 +812,57 @@ def record_request_result(
         int(model.get("lifetime_chars") or 0) >= test_limit
     )
 
+    
     test_finished = ends_model_test or reached_limit
+    
+    if is_fixed_assignment:
+        # Fixed bot models must remain reserved.
+        # Reset the usage counter when its limit is reached.
+        if reached_limit:
+            model["lifetime_chars"] = 0
+    
+        model["test_status"] = "in_progress"
+        model["failure_at"] = None
+    
+        test_finished = False
+        status_from = None
+        status_to = None
+        status_reason = None
+    
+    else:
+        if test_finished:
+    
+            status_from = {
+                "in_progress": "untested",
+                "confirmed_in_progress": "confirmed",
+            }.get(previous_status, previous_status)
+    
+            if (
+                int(model.get("lifetime_chars") or 0)
+                >= CONFIRMED_MODEL_ENTRY_CHARS
+            ):
+                model["test_status"] = "confirmed"
+                model["failure_at"] = None
+    
+                status_to = "confirmed"
+                status_reason = "OK"
+    
+            else:
+                model["test_status"] = "failed"
+                model["failure_at"] = _now()
+    
+                status_to = "failed"
+                status_reason = error_type or "LOW"
+    
+            if (
+                state["current_model_by_consumer"].get(consumer_id)
+                == result_key
+            ):
+                state["current_model_by_consumer"][consumer_id] = None
 
-    if test_finished:
 
-        status_from = {
-            "in_progress": "untested",
-            "confirmed_in_progress": "confirmed",
-        }.get(previous_status, previous_status)
 
-        if (
-            int(model.get("lifetime_chars") or 0)
-            >= CONFIRMED_MODEL_ENTRY_CHARS
-        ):
-            model["test_status"] = "confirmed"
-            model["failure_at"] = None
 
-            status_to = "confirmed"
-            status_reason = "OK"
-
-        else:
-            model["test_status"] = "failed"
-            model["failure_at"] = _now()
-
-            status_to = "failed"
-            status_reason = error_type or "LOW"
-
-        if (
-            state["current_model_by_consumer"].get(consumer_id)
-            == result_key
-        ):
-            state["current_model_by_consumer"][consumer_id] = None
 
     terminal_statuses = {"confirmed", "failed"}
 
