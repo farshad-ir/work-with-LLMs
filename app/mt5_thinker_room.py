@@ -7,15 +7,75 @@ from app.gateway_logging import log_model_usage
 import httpx
 
 from app.config import get_env_value, load_config
+
 from app.model_rotation import (
     select_next_model,
     record_request_result,
+    reserve_fixed_bot_models,
 )
+
+from app.ultra_models import (
+    ULTRA_INTERFACE,
+    ULTRA_TRANSPORT_PROVIDER,
+    is_ultra_model,
+    normalize_ultra_model_id,
+)
+
+
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
-GATEWAY_LOG_ENABLED = os.getenv(
-    "GATEWAY_LOG_ENABLED", "false"
-).lower() in ("1", "true", "yes", "on")
+FIXED_BOT_MODELS = {
+    "bot1": "agnes:agnes-2.5-flash",
+    "bot2": "nvidia:qwen/qwen4-35b-a3b",
+    "bot3": "nvidia:Nemotron 3.5 Super VL 120B",
+    "bot4": "nvidia:NVIDIA Nemotron 3 Ultra 550B-A55B",
+    "bot5": "tokenrouter:deepseek/deepseek-v4.1-flash-1214-free",
+    "bot6": "llm7io:gemma4:31b",
+}
+
+_FIXED_BOT_MODELS_READY = False
+_FIXED_BOT_MODELS_LOCK = threading.Lock()
+
+
+
+def _get_fixed_bot_model(consumer_id: str) -> dict:
+    global _FIXED_BOT_MODELS_READY
+
+    if consumer_id not in FIXED_BOT_MODELS:
+        raise ValueError(
+            f"No fixed model configured for {consumer_id}"
+        )
+
+    with _FIXED_BOT_MODELS_LOCK:
+        if not _FIXED_BOT_MODELS_READY:
+            reserve_fixed_bot_models(FIXED_BOT_MODELS)
+            _FIXED_BOT_MODELS_READY = True
+
+    model_key = FIXED_BOT_MODELS[consumer_id]
+    interface, separator, model_id = model_key.partition(":")
+
+    if not separator or not interface or not model_id:
+        raise ValueError(
+            f"Invalid fixed model key: {model_key}"
+        )
+
+    if interface == ULTRA_INTERFACE:
+        model_id = normalize_ultra_model_id(model_id)
+
+        if not is_ultra_model(model_id):
+            raise ValueError(
+                f"Model is not registered as Ultra: {model_id}"
+            )
+
+        provider_name = ULTRA_TRANSPORT_PROVIDER
+    else:
+        provider_name = interface
+
+    return {
+        "key": model_key,
+        "provider": provider_name,
+        "id": model_id,
+    }
 
 
 def _gateway_log(message: str) -> None:
@@ -216,17 +276,12 @@ def consult_mt5(
     transient_failures_by_model: dict[str, int] = {}
     
     while True:
-
-        if consumer_id.startswith("bot"):
-            with _BOT_MODEL_SELECTION_LOCK:
-                selected_model = select_next_model(consumer_id)
-
-                if selected_model is not None:
-                    # Allow the committed assignment to settle
-                    # before the next bot requests a model.
-                    time.sleep(1)
+        
+        if consumer_id in FIXED_BOT_MODELS:
+            selected_model = _get_fixed_bot_model(consumer_id)
         else:
             selected_model = select_next_model(consumer_id)
+        
 
         if selected_model is None:
             time.sleep(1)
