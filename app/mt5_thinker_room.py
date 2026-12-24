@@ -17,11 +17,8 @@ from app.model_rotation import (
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
 FIXED_BOT_MODELS = {
-    "bot1": "provider:model_id_1",
-    "bot2": "provider:model_id_2",
-    "bot3": "provider:model_id_3",
-    "bot4": "provider:model_id_4",
-    "bot5": "provider:model_id_5",
+    "bot1": "nvidia:nvidia/nemotron-3-ultra-550b-a55b",
+    "bot2": "nvidia:minimaxai/minimax-m3.1-flash",
 }
 
 _FIXED_BOT_MODELS_READY = False
