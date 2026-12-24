@@ -14,6 +14,14 @@ from app.model_rotation import (
     reserve_fixed_bot_models,
 )
 
+from app.ultra_models import (
+    ULTRA_INTERFACE,
+    ULTRA_TRANSPORT_PROVIDER,
+    is_ultra_model,
+    normalize_ultra_model_id,
+)
+
+
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
 FIXED_BOT_MODELS = {
@@ -23,6 +31,7 @@ FIXED_BOT_MODELS = {
 
 _FIXED_BOT_MODELS_READY = False
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
+
 
 
 def _get_fixed_bot_model(consumer_id: str) -> dict:
@@ -39,25 +48,30 @@ def _get_fixed_bot_model(consumer_id: str) -> dict:
             _FIXED_BOT_MODELS_READY = True
 
     model_key = FIXED_BOT_MODELS[consumer_id]
-    provider_name, separator, model_id = model_key.partition(":")
+    interface, separator, model_id = model_key.partition(":")
 
-    if not separator or not provider_name or not model_id:
+    if not separator or not interface or not model_id:
         raise ValueError(
             f"Invalid fixed model key: {model_key}"
         )
+
+    if interface == ULTRA_INTERFACE:
+        model_id = normalize_ultra_model_id(model_id)
+
+        if not is_ultra_model(model_id):
+            raise ValueError(
+                f"Model is not registered as Ultra: {model_id}"
+            )
+
+        provider_name = ULTRA_TRANSPORT_PROVIDER
+    else:
+        provider_name = interface
 
     return {
         "key": model_key,
         "provider": provider_name,
         "id": model_id,
     }
-
-
-
-
-GATEWAY_LOG_ENABLED = os.getenv(
-    "GATEWAY_LOG_ENABLED", "false"
-).lower() in ("1", "true", "yes", "on")
 
 
 def _gateway_log(message: str) -> None:
