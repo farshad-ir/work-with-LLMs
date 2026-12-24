@@ -124,7 +124,90 @@ def _load_state() -> dict[str, Any]:
 def _save_state(state: dict[str, Any]) -> None:
     _write_json(ROTATION_STATE_PATH, state)
 
+@_rotation_locked
+def reserve_fixed_bot_models(
+    assignments: dict[str, str],
+) -> dict[str, str]:
+    """
+    Reserve fixed models for bots.
+    assignments: {"bot1": "provider:model_id", ...}
+    """
+    catalog = _load_catalog()
+    state = _load_state()
 
+    if not isinstance(assignments, dict) or not assignments:
+        raise ValueError("Fixed bot assignments are empty.")
+
+    model_owners: dict[str, str] = {}
+
+    for bot_id, model_key in assignments.items():
+        bot_id = str(bot_id).strip()
+        model_key = str(model_key).strip()
+
+        if not bot_id.startswith("bot"):
+            raise ValueError(f"Invalid bot ID: {bot_id}")
+
+        if not model_key:
+            raise ValueError(f"Empty model key for {bot_id}")
+
+        if model_key in model_owners:
+            raise ValueError(
+                f"Model {model_key} is assigned to multiple bots."
+            )
+
+        model_owners[model_key] = bot_id
+
+    # Validate all assignments before changing the catalog.
+    selected_models = {}
+
+    for model_key, bot_id in (
+        (key, owner) for key, owner in model_owners.items()
+    ):
+        model = _find_model(catalog, model_key)
+
+        if model is None:
+            raise ValueError(
+                f"Model {model_key} for {bot_id} "
+                "does not exist in large_catalog.json."
+            )
+
+        _initialize_model_fields(model)
+
+        current_owner = model.get("fixed_assignment_bot")
+        status = model.get("test_status")
+
+        if current_owner not in (None, bot_id):
+            raise ValueError(
+                f"Model {model_key} is already assigned to "
+                f"{current_owner}."
+            )
+
+        if status in {"confirmed_in_progress", "failed", "confirmed"}:
+            raise ValueError(
+                f"Model {model_key} has incompatible status: {status}"
+            )
+
+        selected_models[model_key] = (model, bot_id)
+
+    # Reserve models.
+    for model_key, (model, bot_id) in selected_models.items():
+        model["test_status"] = "in_progress"
+        model["fixed_assignment_bot"] = bot_id
+        model["fixed_assignment"] = True
+        model["last_tested_at"] = _now()
+
+        state["current_model_by_consumer"][bot_id] = model_key
+
+    state["fixed_model_by_bot"] = {
+        bot_id: model_key
+        for model_key, bot_id in model_owners.items()
+    }
+
+    _save_catalog(catalog)
+    _save_state(state)
+
+    return dict(state["fixed_model_by_bot"])
+    
 def _get_dynamic_provider_order() -> list[str]:
     """Return the ordered list of enabled providers from config.json.
 
