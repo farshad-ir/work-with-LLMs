@@ -25,8 +25,8 @@ from app.ultra_models import (
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
 FIXED_BOT_MODELS = {
-    "bot1": "ultra:nvidia/nemotron-3-ultra-550b-a55b",
-    "bot2": "ultra:minimaxai/minimax-m3.1-flash",
+    "bot1": "nvidia:nvidia/riva-translate-4b-instruct-v2",
+    "bot2": "nvidia:qwen/qwen4-35b-a3b",
 }
 
 _FIXED_BOT_MODELS_READY = False
