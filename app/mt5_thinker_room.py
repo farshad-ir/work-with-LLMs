@@ -25,10 +25,12 @@ from app.ultra_models import (
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 
 FIXED_BOT_MODELS = {
-    "bot1": "agnes:"agnes-2.5-flash"",
-    "bot2": "ultra:qwen/qwen4-35b-a3b",
-    "bot3": "ultra:Nemotron 3.5 Super VL 120B",
-    "bot4": "ultra:NVIDIA Nemotron 3 Ultra 550B-A55B",
+    "bot1": "agnes:agnes-2.5-flash",
+    "bot2": "nvidia:qwen/qwen4-35b-a3b",
+    "bot3": "nvidia:Nemotron 3.5 Super VL 120B",
+    "bot4": "nvidia:NVIDIA Nemotron 3 Ultra 550B-A55B",
+    "bot5": "tokenrouter:deepseek/deepseek-v4.1-flash-1214-free",
+    "bot6": "llm7io:gemma4:31b",
 }
 
 _FIXED_BOT_MODELS_READY = False
