@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from app.mt5_thinker_room import consult_mt5
+
 from concurrent.futures import (
     ThreadPoolExecutor,
     FIRST_COMPLETED,
@@ -21,6 +21,10 @@ from concurrent.futures import (
 )
 from threading import Event, Lock
 
+from app.mt5_thinker_room import (
+    consult_mt5,
+    FIXED_BOT_MODELS,
+)
 
 
 # ============================================================
@@ -2353,7 +2357,13 @@ def resume_translation_job(job_id: str) -> dict:
 
 
             before_count = len(pending)
-            bot_count = min(15, len(batches))
+            active_bot_ids = list(FIXED_BOT_MODELS)
+
+            if not active_bot_ids:
+                raise RuntimeError("No fixed bot models configured for translation.")
+            
+            bot_count = min(len(active_bot_ids), len(batches))
+            active_bot_ids = active_bot_ids[:bot_count]
             
             scheduler = {
                 "pending_batches": list(batches[bot_count:]),
@@ -2373,7 +2383,7 @@ def resume_translation_job(job_id: str) -> dict:
                     "active_count": 1,
                 }
             
-                consumer_id = f"bot{index + 1}"
+                consumer_id = active_bot_ids[index]
                 batch_id = make_batch_id(batch)
             
                 record_bot_event(
@@ -2403,9 +2413,7 @@ def resume_translation_job(job_id: str) -> dict:
 
             futures = []
 
-            for index in range(bot_count):
-                consumer_id = f"bot{index + 1}"
-
+            for index, consumer_id in enumerate(active_bot_ids):
                 futures.append(
                     executor.submit(
                         _translate_worker,
