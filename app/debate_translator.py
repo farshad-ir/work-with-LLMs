@@ -2357,6 +2357,7 @@ def resume_translation_job(job_id: str) -> dict:
 
 
             before_count = len(pending)
+            ## bot_count = min(15, len(batches))
             active_bot_ids = list(FIXED_BOT_MODELS)
 
             if not active_bot_ids:
