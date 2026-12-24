@@ -7,11 +7,56 @@ from app.gateway_logging import log_model_usage
 import httpx
 
 from app.config import get_env_value, load_config
+
 from app.model_rotation import (
     select_next_model,
     record_request_result,
+    reserve_fixed_bot_models,
 )
+
 _BOT_MODEL_SELECTION_LOCK = threading.Lock()
+
+FIXED_BOT_MODELS = {
+    "bot1": "provider:model_id_1",
+    "bot2": "provider:model_id_2",
+    "bot3": "provider:model_id_3",
+    "bot4": "provider:model_id_4",
+    "bot5": "provider:model_id_5",
+}
+
+_FIXED_BOT_MODELS_READY = False
+_FIXED_BOT_MODELS_LOCK = threading.Lock()
+
+
+def _get_fixed_bot_model(consumer_id: str) -> dict:
+    global _FIXED_BOT_MODELS_READY
+
+    if consumer_id not in FIXED_BOT_MODELS:
+        raise ValueError(
+            f"No fixed model configured for {consumer_id}"
+        )
+
+    with _FIXED_BOT_MODELS_LOCK:
+        if not _FIXED_BOT_MODELS_READY:
+            reserve_fixed_bot_models(FIXED_BOT_MODELS)
+            _FIXED_BOT_MODELS_READY = True
+
+    model_key = FIXED_BOT_MODELS[consumer_id]
+    provider_name, separator, model_id = model_key.partition(":")
+
+    if not separator or not provider_name or not model_id:
+        raise ValueError(
+            f"Invalid fixed model key: {model_key}"
+        )
+
+    return {
+        "key": model_key,
+        "provider": provider_name,
+        "id": model_id,
+    }
+
+
+
 
 GATEWAY_LOG_ENABLED = os.getenv(
     "GATEWAY_LOG_ENABLED", "false"
@@ -216,17 +261,12 @@ def consult_mt5(
     transient_failures_by_model: dict[str, int] = {}
     
     while True:
-
-        if consumer_id.startswith("bot"):
-            with _BOT_MODEL_SELECTION_LOCK:
-                selected_model = select_next_model(consumer_id)
-
-                if selected_model is not None:
-                    # Allow the committed assignment to settle
-                    # before the next bot requests a model.
-                    time.sleep(1)
+        
+        if consumer_id in FIXED_BOT_MODELS:
+            selected_model = _get_fixed_bot_model(consumer_id)
         else:
             selected_model = select_next_model(consumer_id)
+        
 
         if selected_model is None:
             time.sleep(1)
