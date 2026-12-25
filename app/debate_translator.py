@@ -158,7 +158,22 @@ def get_job_glossary(job_id: str) -> list[dict]:
         raise RuntimeError("Invalid job glossary format.")
 
     return glossary
-    
+
+def is_job_active(job_id: str) -> bool:
+    """Return True only when the job exists and is translating."""
+
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM jobs
+            WHERE id = ?
+              AND status = 'TRANSLATING'
+            """,
+            (job_id,),
+        ).fetchone()
+
+    return row is not None
 # ============================================================
 # DATABASE INITIALIZATION
 # ============================================================
