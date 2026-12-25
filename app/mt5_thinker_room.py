@@ -45,6 +45,7 @@ FIXED_BOT_MODELS = {
 _FIXED_BOT_MODELS_READY = False
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
 
+
 def start_translation_bots() -> None:
     global _FIXED_BOT_MODELS_READY
 
@@ -60,28 +61,62 @@ def start_translation_bots() -> None:
 
         for bot_id, model_key in FIXED_BOT_MODELS.items():
 
+            bot_changed = False
+
+            # Remove this bot's previous model assignment.
+            previous_model_key = current_models.get(bot_id)
+
+            if previous_model_key != model_key:
+                if previous_model_key is not None:
+                    current_models[bot_id] = None
+                    bot_changed = True
+
             model = _find_model(catalog, model_key)
 
             if model is None:
                 missing_bots.append(bot_id)
+
+                if bot_changed:
+                    changed = True
+                    print(
+                        f"[TRANSLATION BOTS] "
+                        f"{bot_id}: previous model released; "
+                        f"new model not found: {model_key}"
+                    )
+                    time.sleep(1)
+
                 continue
 
             available_bots.append(bot_id)
 
             _initialize_model_fields(model)
 
-            if current_models.get(bot_id) == model_key:
-                continue
-
-            for consumer_id, current_model in current_models.items():
-                if current_model == model_key:
+            # Remove this target model from every other consumer.
+            for consumer_id, assigned_model in list(
+                current_models.items()
+            ):
+                if (
+                    consumer_id != bot_id
+                    and assigned_model == model_key
+                ):
                     current_models[consumer_id] = None
+                    bot_changed = True
 
-            model["test_status"] = "in_progress"
-            current_models[bot_id] = model_key
+            # Assign the target model to this bot.
+            if current_models.get(bot_id) != model_key:
+                model["test_status"] = "in_progress"
+                current_models[bot_id] = model_key
+                bot_changed = True
 
-            changed = True
-            time.sleep(1)
+            if bot_changed:
+                changed = True
+
+                print(
+                    f"[TRANSLATION BOTS] "
+                    f"{bot_id} -> {model_key}"
+                )
+
+                time.sleep(1)
 
         if changed:
             _save_catalog(catalog)
@@ -99,6 +134,7 @@ def start_translation_bots() -> None:
                 "[TRANSLATION BOTS] Models not found for: "
                 + ", ".join(missing_bots)
             )
+
 
 def _get_fixed_bot_model(consumer_id: str) -> dict:
     global _FIXED_BOT_MODELS_READY
