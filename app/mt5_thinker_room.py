@@ -36,7 +36,7 @@ _BOT_MODEL_SELECTION_LOCK = threading.Lock()
 FIXED_BOT_MODELS = {
     "bot1": "agnes:agnes-2.5-flash",
     "bot2": "nvidia:qwen/qwen4-35b-a3b",
-    "bot3": "nvidia:Nemotron 3.5 Super VL 120B",
+    "bot3": "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
     "bot4": "openrouter:nvidia/nemotron-3.5-super-vl:free",
     "bot5": "tokenrouter:deepseek/deepseek-v4.1-flash-1214-free",
     "bot6": "llm7io:gemma4:31b",
