@@ -24,6 +24,7 @@ from threading import Event, Lock
 from app.mt5_thinker_room import (
     consult_mt5,
     FIXED_BOT_MODELS,
+    start_translation_bots,
 )
 
 
@@ -2451,7 +2452,9 @@ def resume_translation_job(job_id: str) -> dict:
 
 
             stop_event = Event()
-
+            
+            start_translation_bots()
+            
             executor = ThreadPoolExecutor(
                 max_workers=bot_count
             )
