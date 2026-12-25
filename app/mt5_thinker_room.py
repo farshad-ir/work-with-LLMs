@@ -55,43 +55,37 @@ def start_translation_bots() -> None:
 
         current_models = state["current_model_by_consumer"]
 
+        selected_models = {}
+
+        # Validate all fixed models before changing assignments.
+        for bot_id, model_key in FIXED_BOT_MODELS.items():
+            model = _find_model(catalog, model_key)
+
+            if model is None:
+                raise RuntimeError(
+                    f"Model {model_key} for {bot_id} "
+                    "was not found in large_catalog.json."
+                )
+
+            selected_models[bot_id] = model
+
         available_bots = []
-        missing_bots = []
         changed = False
 
         for bot_id, model_key in FIXED_BOT_MODELS.items():
 
-            bot_changed = False
-
-            # Remove this bot's previous model assignment.
-            previous_model_key = current_models.get(bot_id)
-
-            if previous_model_key != model_key:
-                if previous_model_key is not None:
-                    current_models[bot_id] = None
-                    bot_changed = True
-
-            model = _find_model(catalog, model_key)
-
-            if model is None:
-                missing_bots.append(bot_id)
-
-                if bot_changed:
-                    changed = True
-                    print(
-                        f"[TRANSLATION BOTS] "
-                        f"{bot_id}: previous model released; "
-                        f"new model not found: {model_key}"
-                    )
-                    time.sleep(1)
-
+            # Skip if this bot already owns its configured model.
+            if current_models.get(bot_id) == model_key:
+                available_bots.append(bot_id)
                 continue
 
-            available_bots.append(bot_id)
+            # Release this bot's previous model assignment.
+            previous_model_key = current_models.get(bot_id)
 
-            _initialize_model_fields(model)
+            if previous_model_key is not None:
+                current_models[bot_id] = None
 
-            # Remove this target model from every other consumer.
+            # Remove only references to this target model.
             for consumer_id, assigned_model in list(
                 current_models.items()
             ):
@@ -100,27 +94,29 @@ def start_translation_bots() -> None:
                     and assigned_model == model_key
                 ):
                     current_models[consumer_id] = None
-                    bot_changed = True
 
-            # Assign the target model to this bot.
-            if current_models.get(bot_id) != model_key:
-                model["test_status"] = "in_progress"
-                current_models[bot_id] = model_key
-                bot_changed = True
+            model = selected_models[bot_id]
+            _initialize_model_fields(model)
 
-            if bot_changed:
-                changed = True
+            # Assign the fixed model to this bot.
+            model["test_status"] = "in_progress"
+            current_models[bot_id] = model_key
 
-                print(
-                    f"[TRANSLATION BOTS] "
-                    f"{bot_id} -> {model_key}"
-                )
+            changed = True
+            available_bots.append(bot_id)
 
-                time.sleep(1)
+            print(
+                f"[TRANSLATION BOTS] "
+                f"{bot_id} -> {model_key}"
+            )
 
+        # Save both files after all bot assignments are completed.
         if changed:
             _save_catalog(catalog)
             _save_state(state)
+
+        # Wait only after saving is complete.
+        time.sleep(1)
 
         _FIXED_BOT_MODELS_READY = True
 
@@ -129,11 +125,6 @@ def start_translation_bots() -> None:
             + ", ".join(available_bots)
         )
 
-        if missing_bots:
-            print(
-                "[TRANSLATION BOTS] Models not found for: "
-                + ", ".join(missing_bots)
-            )
 
 
 def _get_fixed_bot_model(consumer_id: str) -> dict:
