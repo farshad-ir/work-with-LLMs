@@ -1868,16 +1868,19 @@ def translate_batch(
     record_job_event(
         job_id, "MT5_REQUEST_STARTED", consumer_id, batch_id
     )
-
-    response = consult_mt5(
-        inquiry={
-            "question": prompt,
-            "expected_part_ids": [
-                item["part_id"] for item in batch
-            ],
-        },
-        consumer_id=consumer_id,
-    )
+    
+    if is_job_active(job_id):
+        response = consult_mt5(
+            inquiry={
+                "question": prompt,
+                "expected_part_ids": [
+                    item["part_id"] for item in batch
+                ],
+            },
+            consumer_id=consumer_id,
+        )
+    else:
+        return
 
     # The MT5 gateway has returned a response.
     record_bot_event(
