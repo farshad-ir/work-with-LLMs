@@ -38,7 +38,7 @@ FIXED_BOT_MODELS = {
     "bot2": "nvidia:qwen/qwen4-35b-a3b",
     "bot3": "ultra:nvidia/nemotron-3.5-super-vl-120b-a12b",
     "bot4": "openrouter:nvidia/nemotron-3.5-super-vl:free",
-    "bot5": "tokenrouter:deepseek/deepseek-v4.1-flash-1214-free",
+    "bot5": "token_router:deepseek/deepseek-v4.1-flash-1214-free",
     "bot6": "llm7io:gemma4:31b",
 }
 
