@@ -127,7 +127,7 @@ def start_translation_bots() -> None:
 
 
 def _get_fixed_bot_model(consumer_id: str) -> dict:
-    global _FIXED_BOT_MODELS_READY
+
 
     if consumer_id not in FIXED_BOT_MODELS:
         raise ValueError(
