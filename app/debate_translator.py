@@ -1867,12 +1867,14 @@ def translate_batch(
         for item in batch
     }
 
+    
     if not batch:
         return {
             "consumer_id": consumer_id,
             "saved_count": 0,
             "requested_count": 0,
             "missing_ids": [],
+            "status": "EMPTY",
         }
 
     # Never prepare or send a request for an inactive job.
@@ -2088,7 +2090,7 @@ def _translate_worker(
                 consumer_id=consumer_id,
             )
 
-            if result["status"] == "JOB_INACTIVE":
+            if result.get("status") == "JOB_INACTIVE":
                 print(
                     "[TRANSLATION BATCH] "
                     f"worker={consumer_id} "
@@ -2340,6 +2342,7 @@ def _finalize_translation_job(job_id: str) -> dict:
 
 
 
+
 def resume_translation_job(job_id: str) -> dict:
     """
     Start or resume translation until no pending segment remains.
@@ -2358,6 +2361,15 @@ def resume_translation_job(job_id: str) -> dict:
 
     try:
         while True:
+
+            # Stop immediately if this job no longer exists
+            # or is no longer in TRANSLATING state.
+            if not is_job_active(job_id):
+                return {
+                    "job_id": job_id,
+                    "status": "JOB_INACTIVE",
+                }
+
             cycle += 1
 
             pending = get_pending_translation_segments(job_id)
@@ -2394,39 +2406,40 @@ def resume_translation_job(job_id: str) -> dict:
 
             if not active_bot_ids:
                 raise RuntimeError("No fixed bot models configured for translation.")
-            
+
             bot_count = min(len(active_bot_ids), len(batches))
             active_bot_ids = active_bot_ids[:bot_count]
-            
+
             scheduler = {
                 "pending_batches": list(batches[bot_count:]),
                 "active_batches": {},
             }
-            
+
             # Register the batches initially assigned to workers.
             for index, batch in enumerate(batches[:bot_count]):
-            
+
                 batch_key = tuple(
                     item["part_id"] for item in batch
                 )
-            
+
                 scheduler["active_batches"][batch_key] = {
                     "batch": batch,
                     "attempts_started": 1,
                     "active_count": 1,
                 }
-            
+
                 consumer_id = active_bot_ids[index]
                 batch_id = make_batch_id(batch)
-            
+
                 record_bot_event(
                     job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
                 )
                 record_job_event(
                     job_id, "BATCH_ASSIGNED", consumer_id, batch_id
                 )
+
             scheduler_lock = Lock()
-        
+
 
             print(
                 "[TRANSLATION CYCLE] "
@@ -2436,7 +2449,6 @@ def resume_translation_job(job_id: str) -> dict:
                 f"workers={bot_count}"
             )
 
-            
 
             stop_event = Event()
 
@@ -2463,6 +2475,13 @@ def resume_translation_job(job_id: str) -> dict:
 
             try:
                 while remaining_futures:
+
+                    # Stop if the job was deleted or deactivated.
+                    if not is_job_active(job_id):
+                        return {
+                            "job_id": job_id,
+                            "status": "JOB_INACTIVE",
+                        }
 
                     # Check whether every segment is translated.
                     pending_now = get_pending_translation_segments(
@@ -2553,6 +2572,7 @@ def resume_translation_job(job_id: str) -> dict:
             "error": str(exc),
             "resume_available": True,
         }
+   
 
 
 # ============================================================
