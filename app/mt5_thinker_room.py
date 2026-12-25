@@ -117,7 +117,7 @@ def start_translation_bots() -> None:
         # Wait only after saving is complete.
         time.sleep(1)
 
-        _FIXED_BOT_MODELS_READY = True
+        
 
         print(
             "[TRANSLATION BOTS] Available: "
