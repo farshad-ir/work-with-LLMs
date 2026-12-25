@@ -36,7 +36,7 @@ payload = {
             )
         }
     ],
-    "max_tokens": 512,
+    "max_tokens": 4096,
     "stream": False,
     "temperature": 0.5,
     "top_p": 1,
