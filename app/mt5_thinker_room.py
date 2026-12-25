@@ -30,7 +30,7 @@ from app.ultra_models import (
 )
 
 
-_BOT_MODEL_SELECTION_LOCK = threading.Lock()
+
 
 FIXED_BOT_MODELS = {
     "bot1": "agnes:agnes-2.5-flash",
@@ -41,12 +41,12 @@ FIXED_BOT_MODELS = {
     "bot6": "llm7io:gemma4:31b",
 }
 
-_FIXED_BOT_MODELS_READY = False
+
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
 
 
 def start_translation_bots() -> None:
-    global _FIXED_BOT_MODELS_READY
+    
 
     with _FIXED_BOT_MODELS_LOCK:
         catalog = _load_catalog()
