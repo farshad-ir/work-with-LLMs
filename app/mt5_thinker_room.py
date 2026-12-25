@@ -14,7 +14,6 @@ from app.config import get_env_value, load_config
 from app.model_rotation import (
     select_next_model,
     record_request_result,
-    reserve_fixed_bot_models,
     _load_catalog,
     _load_state,
     _save_catalog,
@@ -135,10 +134,6 @@ def _get_fixed_bot_model(consumer_id: str) -> dict:
             f"No fixed model configured for {consumer_id}"
         )
 
-    with _FIXED_BOT_MODELS_LOCK:
-        if not _FIXED_BOT_MODELS_READY:
-            reserve_fixed_bot_models(FIXED_BOT_MODELS)
-            _FIXED_BOT_MODELS_READY = True
 
     model_key = FIXED_BOT_MODELS[consumer_id]
     interface, separator, model_id = model_key.partition(":")
