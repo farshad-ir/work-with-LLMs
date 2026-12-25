@@ -1850,23 +1850,39 @@ def build_batch_translation_prompt(
 
 
 
+
 def translate_batch(
     job_id: str,
     batch: list[dict],
     consumer_id: str,
 ) -> dict:
     """
-    Translate a batch and persist every valid returned part.
+    Translate a batch only while its job is active.
 
     Missing, malformed, or empty translations remain pending.
-    They are retried by the outer translation loop.
     """
+
+    requested_ids = {
+        int(item["part_id"])
+        for item in batch
+    }
 
     if not batch:
         return {
             "consumer_id": consumer_id,
             "saved_count": 0,
             "requested_count": 0,
+            "missing_ids": [],
+        }
+
+    # Never prepare or send a request for an inactive job.
+    if not is_job_active(job_id):
+        return {
+            "consumer_id": consumer_id,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": sorted(requested_ids),
+            "status": "JOB_INACTIVE",
         }
 
     batch_id = make_batch_id(batch)
@@ -1876,28 +1892,23 @@ def translate_batch(
         glossary=get_job_glossary(job_id),
     )
 
-    # The request is about to enter the MT5 gateway.
     record_bot_event(
         job_id, batch_id, consumer_id, "MT5_REQUEST_STARTED"
     )
     record_job_event(
         job_id, "MT5_REQUEST_STARTED", consumer_id, batch_id
     )
-    
-    if is_job_active(job_id):
-        response = consult_mt5(
-            inquiry={
-                "question": prompt,
-                "expected_part_ids": [
-                    item["part_id"] for item in batch
-                ],
-            },
-            consumer_id=consumer_id,
-        )
-    else:
-        return
 
-    # The MT5 gateway has returned a response.
+    response = consult_mt5(
+        inquiry={
+            "question": prompt,
+            "expected_part_ids": [
+                item["part_id"] for item in batch
+            ],
+        },
+        consumer_id=consumer_id,
+    )
+
     record_bot_event(
         job_id, batch_id, consumer_id, "MT5_RESPONSE_RECEIVED"
     )
@@ -1915,15 +1926,11 @@ def translate_batch(
 
     translated_items = parse_partial_json_array(answer)
 
-    requested_ids = {
-        int(item["part_id"])
-        for item in batch
-    }
-
     saved_count = 0
     seen_ids = set()
 
     for item in translated_items:
+
         if not isinstance(item, dict):
             continue
 
@@ -1955,10 +1962,9 @@ def translate_batch(
             model_key=model_key,
         ):
             saved_count += 1
-            
+
     missing_ids = sorted(requested_ids - seen_ids)
 
-    # Record a successful save only when at least one part was saved.
     if saved_count > 0:
         record_bot_event(
             job_id, batch_id, consumer_id, "BATCH_SAVED"
@@ -1966,15 +1972,15 @@ def translate_batch(
         record_job_event(
             job_id, "BATCH_SAVED", consumer_id, batch_id
         )
-        
+
     return {
         "consumer_id": consumer_id,
         "model_key": model_key,
         "saved_count": saved_count,
         "requested_count": len(requested_ids),
         "missing_ids": missing_ids,
+        "status": "COMPLETED",
     }
-
 
 
 
@@ -2081,6 +2087,14 @@ def _translate_worker(
                 batch=batch,
                 consumer_id=consumer_id,
             )
+
+            if result["status"] == "JOB_INACTIVE":
+                print(
+                    "[TRANSLATION BATCH] "
+                    f"worker={consumer_id} "
+                    "skipped: job is no longer active."
+                )
+                break
 
             results.append(result)
 
