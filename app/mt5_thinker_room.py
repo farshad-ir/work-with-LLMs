@@ -8,10 +8,19 @@ import httpx
 
 from app.config import get_env_value, load_config
 
+
+
+
 from app.model_rotation import (
     select_next_model,
     record_request_result,
     reserve_fixed_bot_models,
+    _load_catalog,
+    _load_state,
+    _save_catalog,
+    _save_state,
+    _find_model,
+    _initialize_model_fields,
 )
 
 from app.ultra_models import (
@@ -36,7 +45,60 @@ FIXED_BOT_MODELS = {
 _FIXED_BOT_MODELS_READY = False
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
 
+def start_translation_bots() -> None:
+    global _FIXED_BOT_MODELS_READY
 
+    with _FIXED_BOT_MODELS_LOCK:
+        catalog = _load_catalog()
+        state = _load_state()
+
+        current_models = state["current_model_by_consumer"]
+
+        available_bots = []
+        missing_bots = []
+        changed = False
+
+        for bot_id, model_key in FIXED_BOT_MODELS.items():
+
+            model = _find_model(catalog, model_key)
+
+            if model is None:
+                missing_bots.append(bot_id)
+                continue
+
+            available_bots.append(bot_id)
+
+            _initialize_model_fields(model)
+
+            if current_models.get(bot_id) == model_key:
+                continue
+
+            for consumer_id, current_model in current_models.items():
+                if current_model == model_key:
+                    current_models[consumer_id] = None
+
+            model["test_status"] = "in_progress"
+            current_models[bot_id] = model_key
+
+            changed = True
+            time.sleep(1)
+
+        if changed:
+            _save_catalog(catalog)
+            _save_state(state)
+
+        _FIXED_BOT_MODELS_READY = True
+
+        print(
+            "[TRANSLATION BOTS] Available: "
+            + ", ".join(available_bots)
+        )
+
+        if missing_bots:
+            print(
+                "[TRANSLATION BOTS] Models not found for: "
+                + ", ".join(missing_bots)
+            )
 
 def _get_fixed_bot_model(consumer_id: str) -> dict:
     global _FIXED_BOT_MODELS_READY
