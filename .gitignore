@@ -23,3 +23,5 @@ logs/
 app/translation.db
 app/translations/
 translations/
+app/translation.db-wal
+app/translation.db-shm
