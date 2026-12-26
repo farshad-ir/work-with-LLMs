@@ -8,6 +8,7 @@ import hashlib
 import sqlite3
 import uuid
 import shutil
+from app.gateway_logging import log_model_usage
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2062,7 +2063,10 @@ def _translate_worker(
             item["part_id"] for item in batch
         )
         batch_id = make_batch_id(batch)
+        is_initial_batch = not first_batch_started
 
+
+        
         # The initial batch was already registered
         # in resume_translation_job().
         # Register every subsequently acquired batch here.
@@ -2083,6 +2087,15 @@ def _translate_worker(
         record_job_event(
             job_id, "BATCH_RECEIVED", consumer_id, batch_id
         )
+
+
+        if is_initial_batch and consumer_id == "bot1":
+            log_model_usage(
+                consumer="bot1",
+                model="first_batch_received",
+                provider="system",
+                value="BOT1_BATCH",
+            )
 
         try:
             result = translate_batch(
@@ -2358,6 +2371,12 @@ def resume_translation_job(job_id: str) -> dict:
             "status": "NOT_CLAIMED",
         }
 
+    log_model_usage(
+        consumer="translator",
+        model="resume_started",
+        provider="system",
+        value="RESUME",
+    )
     cycle = 0
 
     try:
@@ -2453,7 +2472,14 @@ def resume_translation_job(job_id: str) -> dict:
 
             stop_event = Event()
             
-            start_translation_bots()
+            started_bots = start_translation_bots()
+            
+            log_model_usage(
+                consumer="translator",
+                model=f"bots_started_{started_bots}",
+                provider="system",
+                value="BOTS_ON",
+            )
             
             executor = ThreadPoolExecutor(
                 max_workers=bot_count
