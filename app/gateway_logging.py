@@ -1,12 +1,16 @@
 
 import os
-import tempfile
 from pathlib import Path
 from threading import Lock
 
 from app.config import get_env_value
 
 _SHORT_LOG_LOCK = Lock()
+
+
+def _get_gateway_log_path() -> Path:
+    log_dir = Path(__file__).resolve().parent.parent / "logs"
+    return log_dir / "gateway.log"
 
 
 def log_model_usage(
@@ -24,8 +28,7 @@ def log_model_usage(
     if enabled not in ("1", "true", "yes", "on"):
         return
 
-    log_dir = Path(__file__).resolve().parent.parent / "logs"
-    log_path = log_dir / "gateway.log"
+    log_path = _get_gateway_log_path()
 
     fields = [
         value if status_event is None else status_event,
@@ -64,42 +67,42 @@ def log_model_usage(
         f"{fields[3]}"
     )
 
-    temp_path = None
-
     try:
-        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
 
         with _SHORT_LOG_LOCK:
+            fd = os.open(
+                str(log_path),
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o640,
+            )
 
-            if log_path.exists():
-                lines = log_path.read_text(
-                    encoding="utf-8"
-                ).splitlines()
-            else:
-                lines = []
-
-            lines = (lines + [new_line])[-40:]
-
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=log_dir,
-                prefix=".gateway.log.",
-                suffix=".tmp",
-                delete=False,
-            ) as file:
-
-                temp_path = Path(file.name)
-                file.write("\n".join(lines) + "\n")
-                file.flush()
-                os.fsync(file.fileno())
-
-            os.chmod(temp_path, 0o640)
-            os.replace(temp_path, log_path)
+            with os.fdopen(fd, "a", encoding="utf-8") as file:
+                file.write(new_line + "\n")
 
     except OSError:
         pass
 
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+
+def trim_gateway_log(max_lines: int = 40) -> None:
+    log_path = _get_gateway_log_path()
+
+    try:
+        with _SHORT_LOG_LOCK:
+
+            if not log_path.exists():
+                return
+
+            lines = log_path.read_text(
+                encoding="utf-8"
+            ).splitlines()
+
+            lines = lines[-max_lines:]
+
+            log_path.write_text(
+                "\n".join(lines) + ("\n" if lines else ""),
+                encoding="utf-8",
+            )
+
+    except OSError:
+        pass
