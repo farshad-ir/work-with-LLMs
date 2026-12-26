@@ -8,7 +8,11 @@ import hashlib
 import sqlite3
 import uuid
 import shutil
-from app.gateway_logging import log_model_usage
+
+from app.gateway_logging import (
+    log_model_usage,
+    trim_gateway_log,
+)
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2179,6 +2183,8 @@ def _translate_worker(
     )
 
     return results
+
+
 def _finalize_translation_job(job_id: str) -> dict:
     """
     Build final files only after every segment is translated.
@@ -2350,7 +2356,9 @@ def _finalize_translation_job(job_id: str) -> dict:
             raise RuntimeError(
                 "Could not mark translation job as COMPLETED."
             )
-
+            
+    trim_gateway_log()
+    
     return {
         "job_id": job_id,
         "status": "COMPLETED",
