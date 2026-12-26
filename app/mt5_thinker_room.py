@@ -45,8 +45,7 @@ FIXED_BOT_MODELS = {
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
 
 
-def start_translation_bots() -> None:
-    
+def start_translation_bots() -> int:
 
     with _FIXED_BOT_MODELS_LOCK:
         catalog = _load_catalog()
@@ -104,11 +103,6 @@ def start_translation_bots() -> None:
             changed = True
             available_bots.append(bot_id)
 
-            print(
-                f"[TRANSLATION BOTS] "
-                f"{bot_id} -> {model_key}"
-            )
-
         # Save both files after all bot assignments are completed.
         if changed:
             _save_catalog(catalog)
@@ -117,12 +111,7 @@ def start_translation_bots() -> None:
         # Wait only after saving is complete.
         time.sleep(1)
 
-        
-
-        print(
-            "[TRANSLATION BOTS] Available: "
-            + ", ".join(available_bots)
-        )
+        return len(available_bots)
 
 
 
