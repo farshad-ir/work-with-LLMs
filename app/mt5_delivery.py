@@ -2,6 +2,8 @@ import hashlib
 import json
 import sqlite3
 import secrets
+from app.gateway_logging import log_model_usage
+
 from app.debate_translator import (
     submit_content,
     process_next_job,
@@ -565,6 +567,14 @@ def _run_local_debate_translation(debate_report):
     ).strip():
         raise ValueError("cooked.md is missing or empty.")
 
+
+    log_model_usage(
+        consumer="translator",
+        model="job_received",
+        provider="system",
+        value="JOB_TO_TR",
+    )
+    
     translation_result = resume_translation_job(job_id)
     if (
         not isinstance(translation_result, dict)
@@ -789,6 +799,7 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
                     }
 
 
+
         # Generate translation artifacts locally after a finished debate.
         # This is independent of MT5 response delivery and ACK.
         if (
@@ -796,6 +807,13 @@ def process_mt5_request(client_id, request_id, allow_processing=False):
             and isinstance(mads_result, dict)
             and mads_result.get("status") == "FINISHED"
         ):
+            log_model_usage(
+                consumer="orch",
+                model="debate_finished",
+                provider="system",
+                value="MADS_FIN",
+            )
+
             try:
                 artifact_result = _run_local_debate_translation(
                     mads_result.get("debate_report")
