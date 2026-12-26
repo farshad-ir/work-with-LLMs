@@ -1256,26 +1256,32 @@ def get_pending_translation_segments(job_id: str) -> list[dict]:
     ]
 
 
+
 def save_translated_segment(
     job_id: str,
     part_id: int,
     translated_text: str,
     model_key: str,
+    consumer_id: str,
+    batch_id: str,
 ) -> bool:
-    """
-    Save one valid translation.
 
-    The first valid result wins.
-    Results are rejected if the segment is already translated
-    or if the job is no longer TRANSLATING.
-    """
+    def log_save(value: str) -> None:
+        log_model_usage(
+            consumer=consumer_id,
+            model=f"part_{part_id}",
+            provider="sqlite",
+            value=value,
+        )
 
     if not isinstance(translated_text, str):
+        log_save("INVALID")
         return False
 
     translated_text = translated_text.strip()
 
     if not translated_text:
+        log_save("EMPTY")
         return False
 
     try:
@@ -1309,13 +1315,51 @@ def save_translated_segment(
                 ),
             )
 
-            return result.rowcount == 1
+            if result.rowcount == 1:
+                log_save("SAVE_OK")
+                return True
 
-    except sqlite3.Error as exc:
-        print(
-            "[TRANSLATION SAVE ERROR] "
-            f"job={job_id} part={part_id}: {exc}"
-        )
+            job = conn.execute(
+                """
+                SELECT status
+                FROM jobs
+                WHERE id = ?
+                """,
+                (job_id,),
+            ).fetchone()
+
+            segment = conn.execute(
+                """
+                SELECT status, translated_text
+                FROM segments
+                WHERE job_id = ? AND sequence = ?
+                """,
+                (job_id, part_id),
+            ).fetchone()
+
+            if job is None:
+                log_save("JOB_MISS")
+
+            elif job["status"] != "TRANSLATING":
+                log_save("JOB_STOP")
+
+            elif segment is None:
+                log_save("PART_MISS")
+
+            elif (
+                segment["status"] == "TRANSLATED"
+                and segment["translated_text"]
+                and segment["translated_text"].strip()
+            ):
+                log_save("DUPLICATE")
+
+            else:
+                log_save("REJECTED")
+
+            return False
+
+    except sqlite3.Error:
+        log_save("DB_ERROR")
         return False
 
 
@@ -1959,11 +2003,14 @@ def translate_batch(
         if not isinstance(translated_text, str):
             continue
 
+        
         if save_translated_segment(
             job_id=job_id,
             part_id=part_id,
             translated_text=translated_text,
             model_key=model_key,
+            consumer_id=consumer_id,
+            batch_id=batch_id,
         ):
             saved_count += 1
 
