@@ -1,10 +1,8 @@
-
 from __future__ import annotations
 
 import multiprocessing
 import queue
 import threading
-import time
 import traceback
 
 from app.debate_translator_reference import (
@@ -30,6 +28,34 @@ from app.mt5_thinker_room import (
     FIXED_BOT_MODELS,
     start_translation_bots,
 )
+
+from app.gateway_logging import log_model_usage
+
+
+# ============================================================
+# MODEL USAGE LOG
+# ============================================================
+
+def _log_scheduler(message, bot_id="scheduler"):
+    """
+    Write scheduler messages to the existing gateway/model usage log.
+    """
+
+    try:
+        log_model_usage(
+            consumer="scheduler",
+            model=bot_id,
+            provider="scheduler",
+            value=0,
+            status_event=message,
+        )
+    except Exception:
+        traceback.print_exc()
+
+
+def _increment_error(error_state):
+    with error_state["lock"]:
+        error_state["count"] += 1
 
 
 # ============================================================
@@ -76,11 +102,9 @@ def _queue_bot_event(
     })
 
 
-def _storage_worker(job_id, storage_queue):
+def _storage_worker(job_id, storage_queue, error_state):
     """
-    The only SQLite writer during translation.
-
-    Handles both translation results and event records.
+    The only SQLite writer during the translation cycle.
     """
 
     while True:
@@ -140,6 +164,8 @@ def _storage_worker(job_id, storage_queue):
                     )
 
         except Exception:
+            _increment_error(error_state)
+            print("[STORAGE WORKER ERROR]")
             traceback.print_exc()
 
         finally:
@@ -152,8 +178,11 @@ def _storage_worker(job_id, storage_queue):
 
 def _initial_batch_assignment(batches, bot_ids):
     """
-    Distribute batches approximately equally.
+    Distribute batches approximately equally between active bots.
     """
+
+    if not bot_ids:
+        raise RuntimeError("No active bot IDs.")
 
     assignments = {
         bot_id: []
@@ -168,7 +197,7 @@ def _initial_batch_assignment(batches, bot_ids):
 
 
 # ============================================================
-# CENTRAL REDISTRIBUTION
+# CENTRAL SCHEDULER
 # ============================================================
 
 def _take_batches_from_largest_owner(
@@ -178,22 +207,26 @@ def _take_batches_from_largest_owner(
     storage_queue,
 ):
     """
-    Transfer ceil(n / 2) free batches from the owner
-    with the largest pending assignment.
+    Transfer ceil(n / 2) free batches from the largest
+    pending owner to the idle receiver.
 
-    Active batches are never included in assignments.
+    Returns the number of transferred batches.
     """
 
     candidates = [
-        (len(batches), bot_id)
-        for bot_id, batches in assignments.items()
-        if bot_id != receiver_id and batches
+        (len(bot_batches), bot_id)
+        for bot_id, bot_batches in assignments.items()
+        if bot_id != receiver_id and bot_batches
     ]
 
     if not candidates:
-        return False
+        return 0
 
-    _, source_id = max(candidates)
+    # max() keeps the first encountered bot when counts are equal.
+    _, source_id = max(
+        candidates,
+        key=lambda item: item[0],
+    )
 
     source_batches = assignments[source_id]
 
@@ -213,7 +246,78 @@ def _take_batches_from_largest_owner(
             "BATCH_ASSIGNED",
         )
 
-    return True
+    _log_scheduler(
+        f"{receiver_id.upper()}: Received "
+        f"{len(transferred)} free batches from "
+        f"{source_id.upper()}.",
+        receiver_id,
+    )
+
+    return len(transferred)
+
+
+def _take_active_batch_duplicate(
+    job_id,
+    receiver_id,
+    scheduler,
+    storage_queue,
+):
+    """
+    Assign one active batch as a parallel attempt.
+
+    Each active batch can receive only one duplicate.
+    Reservation is atomic under scheduler_condition.
+    """
+
+    candidates = []
+
+    for batch_id, info in scheduler["active_batches"].items():
+
+        if info["duplicate_assigned_to"] is not None:
+            continue
+
+        # A batch is eligible only while at least one attempt
+        # is still running.
+        if not info["active_attempts"]:
+            continue
+
+        candidates.append((
+            info["order_index"],
+            batch_id,
+            info,
+        ))
+
+    if not candidates:
+        return None
+
+    # Stable order: the earliest original batch first.
+    _, batch_id, info = min(
+        candidates,
+        key=lambda item: item[0],
+    )
+
+    # Reserve before releasing the scheduler lock.
+    info["duplicate_assigned_to"] = receiver_id
+    info["active_attempts"].add(receiver_id)
+
+    scheduler["active_count"] += 1
+
+    _queue_bot_event(
+        storage_queue,
+        job_id,
+        batch_id,
+        receiver_id,
+        "BATCH_DUPLICATE_ASSIGNED",
+    )
+
+    _log_scheduler(
+        f"{receiver_id.upper()}: Received {batch_id} "
+        f"as a parallel attempt "
+        f"(original owner: {info['original_owner'].upper()}).",
+        receiver_id,
+    )
+
+    return info["batch"]
 
 
 # ============================================================
@@ -346,14 +450,12 @@ def _bot_worker(
     scheduler_condition,
     glossary,
     storage_queue,
+    error_state,
 ):
     """
     One worker per bot.
-
     Each bot has at most one active MT5 request.
     """
-
-    idle_logged = False
 
     while True:
 
@@ -363,42 +465,88 @@ def _bot_worker(
 
             while True:
 
-                # Take one of this bot's own batches.
+                # 1. Take this bot's own free batch.
                 if assignments[bot_id]:
+
                     batch = assignments[bot_id].pop(0)
+                    batch_id = make_batch_id(batch)
+
+                    scheduler["active_batches"][batch_id] = {
+                        "batch": batch,
+                        "original_owner": bot_id,
+                        "duplicate_assigned_to": None,
+                        "active_attempts": {bot_id},
+                        "order_index": scheduler["batch_order"][batch_id],
+                    }
+
                     scheduler["active_count"] += 1
-                    idle_logged = False
                     break
 
-                # Enter idle state only once per idle period.
-                if not idle_logged:
-                    _queue_bot_event(
-                        storage_queue,
-                        job_id,
-                        "",
-                        bot_id,
-                        "BOT_IDLE",
-                    )
-                    idle_logged = True
+                # The bot has exhausted its current assignments
+                # and is requesting work from the central desk.
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    "",
+                    bot_id,
+                    "BOT_IDLE",
+                )
 
-                # Request work from the largest free owner.
-                transferred = _take_batches_from_largest_owner(
+                # 2. First priority: transfer free batches
+                # from the owner with the largest free queue.
+                transferred_count = _take_batches_from_largest_owner(
                     job_id,
                     assignments,
                     bot_id,
                     storage_queue,
                 )
 
-                if transferred:
+                if transferred_count:
                     continue
 
-                # No free batches, but another bot is active.
+                # 3. No free batches remain.
+                # Try to get one active batch as a parallel attempt.
+                duplicate_batch = _take_active_batch_duplicate(
+                    job_id,
+                    bot_id,
+                    scheduler,
+                    storage_queue,
+                )
+
+                if duplicate_batch is not None:
+                    batch = duplicate_batch
+                    break
+
+                # 4. No eligible work now, but active attempts
+                # are still running. Wait for them to finish.
                 if scheduler["active_count"] > 0:
+
+                    _log_scheduler(
+                        f"{bot_id.upper()}: No work available; "
+                        "waiting for active attempts.",
+                        bot_id,
+                    )
+
                     scheduler_condition.wait()
                     continue
 
-                # No free or active batches remain.
+                # 5. No free work and no active attempts remain.
+                _log_scheduler(
+                    f"{bot_id.upper()}: No work available.",
+                    bot_id,
+                )
+
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    "",
+                    bot_id,
+                    "BOT_FINISHED",
+                )
+
                 return
+
+        batch_id = make_batch_id(batch)
 
         try:
 
@@ -415,12 +563,18 @@ def _bot_worker(
 
         except Exception:
 
+            _increment_error(error_state)
+
+            print(
+                f"[BATCH ERROR] bot={bot_id} "
+                f"batch={batch_id}"
+            )
             traceback.print_exc()
 
             _queue_bot_event(
                 storage_queue,
                 job_id,
-                make_batch_id(batch),
+                batch_id,
                 bot_id,
                 "BATCH_FAILED",
             )
@@ -428,7 +582,14 @@ def _bot_worker(
         finally:
 
             with scheduler_condition:
+
+                info = scheduler["active_batches"].get(batch_id)
+
+                if info is not None:
+                    info["active_attempts"].discard(bot_id)
+
                 scheduler["active_count"] -= 1
+
                 scheduler_condition.notify_all()
 
 
@@ -447,68 +608,95 @@ def _run_translation_cycle(
         bot_ids,
     )
 
+    # Stable original order for parallel duplicate selection.
+    batch_order = {
+        make_batch_id(batch): index
+        for index, batch in enumerate(batches)
+    }
+
     scheduler = {
         "active_count": 0,
+        "active_batches": {},
+        "batch_order": batch_order,
     }
 
     scheduler_condition = threading.Condition()
-
     storage_queue = queue.Queue()
+
+    error_state = {
+        "count": 0,
+        "lock": threading.Lock(),
+    }
 
     storage_thread = threading.Thread(
         target=_storage_worker,
-        args=(job_id, storage_queue),
+        args=(job_id, storage_queue, error_state),
         name="translation-storage",
         daemon=False,
     )
 
-    storage_thread.start()
-
-    # Initial assignment events.
-    for bot_id, bot_batches in assignments.items():
-        for batch in bot_batches:
-            _queue_bot_event(
-                storage_queue,
-                job_id,
-                make_batch_id(batch),
-                bot_id,
-                "BATCH_ASSIGNED",
-            )
-
     bot_threads = []
 
-    for bot_id in bot_ids:
+    storage_thread.start()
 
-        thread = threading.Thread(
-            target=_bot_worker,
-            args=(
-                job_id,
+    try:
+
+        # Record initial distribution in Model Usage Log
+        # and in the existing bot event table.
+        for bot_id, bot_batches in assignments.items():
+
+            _log_scheduler(
+                f"{bot_id.upper()}: Initially assigned "
+                f"{len(bot_batches)} free batches.",
                 bot_id,
-                assignments,
-                scheduler,
-                scheduler_condition,
-                glossary,
-                storage_queue,
-            ),
-            name=f"translation-{bot_id}",
-            daemon=False,
-        )
+            )
 
-        bot_threads.append(thread)
-        thread.start()
+            for batch in bot_batches:
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    bot_id,
+                    "BATCH_ASSIGNED",
+                )
 
-    # Wait until every bot has exhausted its work.
-    for thread in bot_threads:
-        thread.join()
+        # Start one worker thread per active bot.
+        for bot_id in bot_ids:
 
-    # All producers have stopped.
-    # Drain every queued database operation.
-    storage_queue.join()
+            thread = threading.Thread(
+                target=_bot_worker,
+                args=(
+                    job_id,
+                    bot_id,
+                    assignments,
+                    scheduler,
+                    scheduler_condition,
+                    glossary,
+                    storage_queue,
+                    error_state,
+                ),
+                name=f"translation-{bot_id}",
+                daemon=False,
+            )
 
-    # Stop the storage worker.
-    storage_queue.put(None)
-    storage_queue.join()
-    storage_thread.join()
+            bot_threads.append(thread)
+            thread.start()
+
+        # All workers must finish before storage shutdown.
+        for thread in bot_threads:
+            thread.join()
+
+    finally:
+
+        # No more producers remain. Drain all storage operations.
+        storage_queue.join()
+
+        # Stop the single storage writer.
+        storage_queue.put(None)
+        storage_queue.join()
+        storage_thread.join()
+
+    return error_state["count"]
 
 
 # ============================================================
@@ -526,6 +714,11 @@ def _translation_child_entry(job_id, connection):
             })
             return
 
+        if not is_job_active(job_id):
+            raise RuntimeError(
+                "Translation job is no longer active."
+            )
+
         started_bots = start_translation_bots()
 
         if started_bots <= 0:
@@ -542,26 +735,12 @@ def _translation_child_entry(job_id, connection):
 
         glossary = get_job_glossary(job_id)
 
-        cycle = 0
+        pending = get_pending_translation_segments(job_id)
+        before_count = len(pending)
 
-        while True:
+        total_errors = 0
 
-            if not is_job_active(job_id):
-                raise RuntimeError(
-                    "Translation job is no longer active."
-                )
-
-            pending = get_pending_translation_segments(job_id)
-
-            if not pending:
-
-                result = _finalize_translation_job(job_id)
-
-                if result.get("status") == "COMPLETED":
-                    connection.send(result)
-                    return
-
-                continue
+        if pending:
 
             batches = partition_segments(pending)
 
@@ -570,41 +749,47 @@ def _translation_child_entry(job_id, connection):
                     "Pending segments produced no batches."
                 )
 
-            cycle += 1
-
-            before_count = len(pending)
-
             print(
                 "[TRANSLATION CYCLE] "
                 f"job={job_id} "
-                f"cycle={cycle} "
                 f"segments={before_count} "
                 f"batches={len(batches)} "
                 f"bots={len(bot_ids)}"
             )
 
-            _run_translation_cycle(
+            total_errors = _run_translation_cycle(
                 job_id,
                 batches,
                 bot_ids,
                 glossary,
             )
 
-            remaining = get_pending_translation_segments(job_id)
+        # Exactly one cycle per resume_translation_job call.
+        # No loop and no automatic second round.
+        _log_scheduler(
+            f"TRANSLATION_CYCLE: Translation cycle completed "
+            f"with {total_errors} errors."
+        )
 
-            after_count = len(remaining)
+        remaining = get_pending_translation_segments(job_id)
+        after_count = len(remaining)
 
-            print(
-                "[TRANSLATION PROGRESS] "
-                f"job={job_id} "
-                f"translated={before_count - after_count} "
-                f"remaining={after_count}"
-            )
+        print(
+            "[TRANSLATION PROGRESS] "
+            f"job={job_id} "
+            f"translated={before_count - after_count} "
+            f"remaining={after_count} "
+            f"errors={total_errors}"
+        )
 
-            # Preserve the reference behavior:
-            # no progress means wait and resume the pending work.
-            if after_count >= before_count:
-                time.sleep(3)
+        # Finalization is attempted only after all bot threads
+        # have stopped and the storage queue has been drained.
+        result = _finalize_translation_job(job_id)
+
+        result["translation_errors"] = total_errors
+        result["remaining_segments"] = after_count
+
+        connection.send(result)
 
     except Exception as exc:
 
@@ -635,8 +820,8 @@ def _translation_child_entry(job_id, connection):
 
 def resume_translation_job(job_id: str) -> dict:
     """
-    Run the translation in a dedicated child process.
-    The parent waits for finalization and receives its result.
+    Run exactly one translation cycle in a dedicated child process.
+    The parent waits for the child's result.
     """
 
     context = multiprocessing.get_context("spawn")
@@ -684,660 +869,3 @@ def resume_translation_job(job_id: str) -> dict:
             result["child_exitcode"] = process.exitcode
 
     return result
-
-
-
-
-#####################################
-##########<!-- OLD -->###############
-#####################################
-
-
-from __future__ import annotations
-
-import multiprocessing
-import queue
-import threading
-import time
-import traceback
-
-from app.debate_translator_reference import (
-    # Public API retained from the reference implementation
-    submit_content,
-    process_next_job,
-
-    # Segment and batch helpers
-    extract_translation_segments,
-    partition_segments,
-    build_batch_translation_prompt,
-    parse_partial_json_array,
-    save_translated_segment,
-
-    # Database and job helpers
-    get_connection,
-    get_pending_translation_segments,
-    get_job_glossary,
-    claim_translation_job,
-    is_job_active,
-    fail_job,
-
-    # Event logging
-    record_bot_event,
-    record_job_event,
-
-    # Batch and finalization helpers
-    make_batch_id,
-    _finalize_translation_job,
-)
-
-from app.mt5_thinker_room import (
-    consult_mt5,
-    FIXED_BOT_MODELS,
-    start_translation_bots,
-)
-
-
-from __future__ import annotations
-
-import multiprocessing
-import queue
-import threading
-import time
-import traceback
-
-from app.debate_translator_reference import (
-    submit_content,
-    process_next_job,
-    extract_translation_segments,
-    partition_segments,
-    build_batch_translation_prompt,
-    parse_partial_json_array,
-    save_translated_segment,
-    get_pending_translation_segments,
-    get_job_glossary,
-    claim_translation_job,
-    is_job_active,
-    fail_job,
-    record_bot_event,
-    record_job_event,
-    make_batch_id,
-    _finalize_translation_job,
-)
-
-from app.mt5_thinker_room import (
-    consult_mt5,
-    FIXED_BOT_MODELS,
-    start_translation_bots,
-)
-
-
-# ============================================================
-# BATCH SCHEDULER
-# ============================================================
-
-def _record_batch_event(job_id, batch, bot_id, event):
-    batch_id = make_batch_id(batch)
-
-    record_bot_event(
-        job_id,
-        batch_id,
-        bot_id,
-        event,
-    )
-
-    record_job_event(
-        job_id,
-        event,
-        bot_id,
-        batch_id,
-    )
-
-
-def _initial_batch_assignment(batches, bot_ids):
-    """
-    Distribute all batches approximately equally.
-    """
-
-    assignments = {
-        bot_id: []
-        for bot_id in bot_ids
-    }
-
-    for index, batch in enumerate(batches):
-        bot_id = bot_ids[index % len(bot_ids)]
-        assignments[bot_id].append(batch)
-
-    return assignments
-
-
-def _take_batches_from_largest_owner(
-    assignments,
-    receiver_id,
-):
-    """
-    Transfer the larger half of the largest owner's
-    free batches to an idle bot.
-
-    Active batches are not stored in assignments
-    and therefore cannot be transferred.
-    """
-
-    candidates = [
-        (len(batches), bot_id)
-        for bot_id, batches in assignments.items()
-        if bot_id != receiver_id and batches
-    ]
-
-    if not candidates:
-        return False
-
-    _, source_id = max(candidates)
-
-    source_batches = assignments[source_id]
-
-    transfer_count = (len(source_batches) + 1) // 2
-
-    transferred = source_batches[:transfer_count]
-
-    del source_batches[:transfer_count]
-
-    assignments[receiver_id].extend(transferred)
-
-    for batch in transferred:
-        _record_batch_event(
-            _CURRENT_JOB_ID,
-            batch,
-            receiver_id,
-            "BATCH_ASSIGNED",
-        )
-
-    return True
-
-
-# ============================================================
-# STORAGE WORKER
-# ============================================================
-
-def _storage_worker(job_id, storage_queue):
-    """
-    The only thread that writes translation results
-    into the translation database.
-    """
-
-    while True:
-        item = storage_queue.get()
-
-        try:
-            if item is None:
-                return
-
-            batch_id = item["batch_id"]
-            bot_id = item["bot_id"]
-            model_key = item["model_key"]
-            translations = item["translations"]
-
-            saved_count = 0
-
-            for part_id, translated_text in translations:
-                saved = save_translated_segment(
-                    job_id=job_id,
-                    part_id=part_id,
-                    translated_text=translated_text,
-                    model_key=model_key,
-                )
-
-                if saved:
-                    saved_count += 1
-
-            if saved_count:
-                record_bot_event(
-                    job_id,
-                    batch_id,
-                    bot_id,
-                    "BATCH_SAVED",
-                )
-
-                record_job_event(
-                    job_id,
-                    "BATCH_SAVED",
-                    bot_id,
-                    batch_id,
-                )
-
-        except Exception:
-            traceback.print_exc()
-
-        finally:
-            storage_queue.task_done()
-
-
-# ============================================================
-# TRANSLATION WORKER
-# ============================================================
-
-def _translate_one_batch(
-    job_id,
-    batch,
-    bot_id,
-    storage_queue,
-):
-    batch_id = make_batch_id(batch)
-
-    _record_batch_event(
-        job_id,
-        batch,
-        bot_id,
-        "BATCH_RECEIVED",
-    )
-
-    prompt = build_batch_translation_prompt(
-        batch,
-        glossary=get_job_glossary(job_id),
-    )
-
-    record_bot_event(
-        job_id,
-        batch_id,
-        bot_id,
-        "MT5_REQUEST_STARTED",
-    )
-
-    record_job_event(
-        job_id,
-        "MT5_REQUEST_STARTED",
-        bot_id,
-        batch_id,
-    )
-
-    response = consult_mt5(
-        inquiry={
-            "question": prompt,
-            "expected_part_ids": [
-                item["part_id"]
-                for item in batch
-            ],
-        },
-        consumer_id=bot_id,
-    )
-
-    record_bot_event(
-        job_id,
-        batch_id,
-        bot_id,
-        "MT5_RESPONSE_RECEIVED",
-    )
-
-    record_job_event(
-        job_id,
-        "MT5_RESPONSE_RECEIVED",
-        bot_id,
-        batch_id,
-    )
-
-    if (
-        not isinstance(response, dict)
-        or not response.get("success")
-    ):
-        raise RuntimeError(
-            f"{bot_id}: unsuccessful MT5 response."
-        )
-
-    model_key = response.get("model_key", "unknown")
-
-    translated_items = parse_partial_json_array(
-        response.get("answer", "")
-    )
-
-    expected_ids = {
-        int(item["part_id"])
-        for item in batch
-    }
-
-    seen_ids = set()
-    translations = []
-
-    for item in translated_items:
-
-        if not isinstance(item, dict):
-            continue
-
-        if "id" not in item or "translation" not in item:
-            continue
-
-        try:
-            part_id = int(item["id"])
-        except (TypeError, ValueError):
-            continue
-
-        if part_id not in expected_ids:
-            continue
-
-        if part_id in seen_ids:
-            continue
-
-        translated_text = item["translation"]
-
-        if not isinstance(translated_text, str):
-            continue
-
-        if not translated_text.strip():
-            continue
-
-        seen_ids.add(part_id)
-
-        translations.append(
-            (part_id, translated_text)
-        )
-
-    if translations:
-        storage_queue.put({
-            "batch_id": batch_id,
-            "bot_id": bot_id,
-            "model_key": model_key,
-            "translations": translations,
-        })
-
-
-def _bot_worker(
-    job_id,
-    bot_id,
-    assignments,
-    scheduler_condition,
-    storage_queue,
-):
-    """
-    Each bot processes only one batch at a time.
-
-    When its own free batches are exhausted,
-    it requests more work from the central scheduler.
-    """
-
-    while True:
-
-        batch = None
-
-        with scheduler_condition:
-
-            while True:
-
-                # First: take a batch assigned to this bot.
-                if assignments[bot_id]:
-                    batch = assignments[bot_id].pop(0)
-                    break
-
-                # Second: request batches from the largest owner.
-                transferred = _take_batches_from_largest_owner(
-                    assignments,
-                    bot_id,
-                )
-
-                if transferred:
-                    continue
-
-                # No free batches are available.
-                # Wait while another bot is translating.
-                if scheduler_condition.active_count > 0:
-                    scheduler_condition.wait()
-                    continue
-
-                # No free or active batches remain.
-                return
-
-            scheduler_condition.active_count += 1
-
-        try:
-            if not is_job_active(job_id):
-                return
-
-            _translate_one_batch(
-                job_id,
-                batch,
-                bot_id,
-                storage_queue,
-            )
-
-        except Exception:
-            traceback.print_exc()
-
-            _record_batch_event(
-                job_id,
-                batch,
-                bot_id,
-                "BATCH_FAILED",
-            )
-
-        finally:
-            with scheduler_condition:
-                scheduler_condition.active_count -= 1
-                scheduler_condition.notify_all()
-
-    record_bot_event(
-        job_id,
-        "",
-        bot_id,
-        "BOT_IDLE",
-    )
-
-    record_job_event(
-        job_id,
-        "BOT_IDLE",
-        bot_id,
-    )
-
-
-# ============================================================
-# ONE TRANSLATION CYCLE
-# ============================================================
-
-_CURRENT_JOB_ID = None
-
-
-def _run_translation_cycle(job_id, batches, bot_ids):
-
-    global _CURRENT_JOB_ID
-    _CURRENT_JOB_ID = job_id
-
-    assignments = _initial_batch_assignment(
-        batches,
-        bot_ids,
-    )
-
-    scheduler_condition = threading.Condition()
-    scheduler_condition.active_count = 0
-
-    storage_queue = queue.Queue()
-
-    storage_thread = threading.Thread(
-        target=_storage_worker,
-        args=(job_id, storage_queue),
-        name="translation-storage",
-        daemon=False,
-    )
-
-    storage_thread.start()
-
-    bot_threads = []
-
-    for bot_id in bot_ids:
-
-        thread = threading.Thread(
-            target=_bot_worker,
-            args=(
-                job_id,
-                bot_id,
-                assignments,
-                scheduler_condition,
-                storage_queue,
-            ),
-            name=f"translation-{bot_id}",
-            daemon=False,
-        )
-
-        bot_threads.append(thread)
-        thread.start()
-
-    for thread in bot_threads:
-        thread.join()
-
-    # All bots have stopped producing results.
-    # Wait until every queued result has been stored.
-    storage_queue.join()
-
-    storage_queue.put(None)
-    storage_queue.join()
-
-    storage_thread.join()
-
-
-# ============================================================
-# CHILD PROCESS
-# ============================================================
-
-def _translation_child_entry(job_id, connection):
-
-    try:
-
-        if not claim_translation_job(job_id):
-            connection.send({
-                "job_id": job_id,
-                "status": "NOT_CLAIMED",
-            })
-            return
-
-        started_bots = start_translation_bots()
-
-        if started_bots <= 0:
-            raise RuntimeError(
-                "No translation bots are available."
-            )
-
-        bot_ids = list(FIXED_BOT_MODELS)[:started_bots]
-
-        cycle = 0
-
-        while True:
-
-            if not is_job_active(job_id):
-                raise RuntimeError(
-                    "Translation job is no longer active."
-                )
-
-            pending = get_pending_translation_segments(job_id)
-
-            if not pending:
-                result = _finalize_translation_job(job_id)
-
-                if result.get("status") == "COMPLETED":
-                    connection.send(result)
-                    return
-
-                continue
-
-            batches = partition_segments(pending)
-
-            if not batches:
-                raise RuntimeError(
-                    "Pending segments produced no batches."
-                )
-
-            cycle += 1
-
-            before_count = len(pending)
-
-            print(
-                "[TRANSLATION CYCLE] "
-                f"job={job_id} "
-                f"cycle={cycle} "
-                f"segments={before_count} "
-                f"batches={len(batches)} "
-                f"bots={len(bot_ids)}"
-            )
-
-            _run_translation_cycle(
-                job_id,
-                batches,
-                bot_ids,
-            )
-
-            remaining = get_pending_translation_segments(job_id)
-
-            after_count = len(remaining)
-
-            print(
-                "[TRANSLATION PROGRESS] "
-                f"job={job_id} "
-                f"translated={before_count - after_count} "
-                f"remaining={after_count}"
-            )
-
-            if after_count >= before_count:
-                time.sleep(3)
-
-    except Exception as exc:
-
-        traceback.print_exc()
-
-        fail_job(job_id, str(exc))
-
-        connection.send({
-            "job_id": job_id,
-            "status": "FAILED",
-            "error": str(exc),
-            "resume_available": True,
-        })
-
-    finally:
-        connection.close()
-
-
-# ============================================================
-# PUBLIC API
-# ============================================================
-
-def resume_translation_job(job_id: str) -> dict:
-    """
-    Run translation inside a dedicated child process.
-
-    The parent waits until the child completes finalization
-    and returns its result.
-    """
-
-    context = multiprocessing.get_context("spawn")
-
-    parent_connection, child_connection = context.Pipe(
-        duplex=False
-    )
-
-    process = context.Process(
-        target=_translation_child_entry,
-        args=(job_id, child_connection),
-        name=f"translation-job-{job_id}",
-    )
-
-    process.start()
-    child_connection.close()
-
-    try:
-        result = parent_connection.recv()
-
-    except EOFError:
-        result = {
-            "job_id": job_id,
-            "status": "FAILED",
-            "error": (
-                "Translation child process exited "
-                "without returning a result."
-            ),
-            "resume_available": True,
-        }
-
-    finally:
-        parent_connection.close()
-        process.join()
-
-    if process.exitcode not in (0, None):
-        if result.get("status") != "COMPLETED":
-            result["child_exitcode"] = process.exitcode
-
-    return result
-
