@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import multiprocessing
@@ -37,10 +38,6 @@ from app.gateway_logging import log_model_usage
 # ============================================================
 
 def _log_scheduler(message, bot_id="scheduler"):
-    """
-    Write scheduler messages to the existing gateway/model usage log.
-    """
-
     try:
         log_model_usage(
             consumer="scheduler",
@@ -133,7 +130,6 @@ def _storage_worker(job_id, storage_queue, error_state):
                 )
 
             elif item_type == "save":
-
                 saved_count = 0
 
                 for part_id, translated_text in item["translations"]:
@@ -178,7 +174,10 @@ def _storage_worker(job_id, storage_queue, error_state):
 
 def _initial_batch_assignment(batches, bot_ids):
     """
-    Distribute batches approximately equally between active bots.
+    Distribute all batches approximately equally.
+
+    Example:
+        108 batches / 6 bots = 18 batches per bot.
     """
 
     if not bot_ids:
@@ -207,10 +206,12 @@ def _take_batches_from_largest_owner(
     storage_queue,
 ):
     """
-    Transfer ceil(n / 2) free batches from the largest
-    pending owner to the idle receiver.
+    Transfer ceil(n / 2) FREE batches from the owner
+    with the largest remaining free queue.
 
-    Returns the number of transferred batches.
+    This is REASSIGNMENT, not a parallel attempt.
+
+    Must be called while holding scheduler_condition.
     """
 
     candidates = [
@@ -222,7 +223,8 @@ def _take_batches_from_largest_owner(
     if not candidates:
         return 0
 
-    # max() keeps the first encountered bot when counts are equal.
+    # Deterministic tie-breaking:
+    # the first bot in assignments order wins.
     _, source_id = max(
         candidates,
         key=lambda item: item[0],
@@ -263,10 +265,14 @@ def _take_active_batch_duplicate(
     storage_queue,
 ):
     """
-    Assign one active batch as a parallel attempt.
+    Assign one ACTIVE batch as one additional parallel attempt.
 
-    Each active batch can receive only one duplicate.
-    Reservation is atomic under scheduler_condition.
+    This function is called only after all free assignments
+    have been exhausted.
+
+    Each batch can receive only one duplicate.
+
+    Must be called while holding scheduler_condition.
     """
 
     candidates = []
@@ -276,8 +282,6 @@ def _take_active_batch_duplicate(
         if info["duplicate_assigned_to"] is not None:
             continue
 
-        # A batch is eligible only while at least one attempt
-        # is still running.
         if not info["active_attempts"]:
             continue
 
@@ -290,13 +294,14 @@ def _take_active_batch_duplicate(
     if not candidates:
         return None
 
-    # Stable order: the earliest original batch first.
+    # Select the earliest active batch that has not
+    # already received a duplicate.
     _, batch_id, info = min(
         candidates,
         key=lambda item: item[0],
     )
 
-    # Reserve before releasing the scheduler lock.
+    # Reserve atomically before releasing the lock.
     info["duplicate_assigned_to"] = receiver_id
     info["active_attempts"].add(receiver_id)
 
@@ -311,8 +316,8 @@ def _take_active_batch_duplicate(
     )
 
     _log_scheduler(
-        f"{receiver_id.upper()}: Received {batch_id} "
-        f"as a parallel attempt "
+        f"{receiver_id.upper()}: Received batch "
+        f"{batch_id} for one parallel attempt "
         f"(original owner: {info['original_owner'].upper()}).",
         receiver_id,
     )
@@ -428,6 +433,7 @@ def _translate_one_batch(
             (part_id, translated_text)
         )
 
+    # The bot does not wait for SQLite storage.
     if translations:
         storage_queue.put({
             "type": "save",
@@ -454,6 +460,7 @@ def _bot_worker(
 ):
     """
     One worker per bot.
+
     Each bot has at most one active MT5 request.
     """
 
@@ -465,7 +472,10 @@ def _bot_worker(
 
             while True:
 
-                # 1. Take this bot's own free batch.
+                # ------------------------------------------------
+                # 1. Process this bot's assigned free batches first.
+                # ------------------------------------------------
+
                 if assignments[bot_id]:
 
                     batch = assignments[bot_id].pop(0)
@@ -482,8 +492,11 @@ def _bot_worker(
                     scheduler["active_count"] += 1
                     break
 
-                # The bot has exhausted its current assignments
-                # and is requesting work from the central desk.
+                # ------------------------------------------------
+                # 2. This bot has no free batches.
+                # Ask the central scheduler for work.
+                # ------------------------------------------------
+
                 _queue_bot_event(
                     storage_queue,
                     job_id,
@@ -492,8 +505,10 @@ def _bot_worker(
                     "BOT_IDLE",
                 )
 
-                # 2. First priority: transfer free batches
-                # from the owner with the largest free queue.
+                # ------------------------------------------------
+                # 3. First priority: reassign free batches.
+                # ------------------------------------------------
+
                 transferred_count = _take_batches_from_largest_owner(
                     job_id,
                     assignments,
@@ -502,10 +517,15 @@ def _bot_worker(
                 )
 
                 if transferred_count:
+                    # Return to step 1 and process the transferred
+                    # batches. Do not call them parallel attempts.
                     continue
 
-                # 3. No free batches remain.
-                # Try to get one active batch as a parallel attempt.
+                # ------------------------------------------------
+                # 4. Only when no free batches remain:
+                # try one duplicate of an active batch.
+                # ------------------------------------------------
+
                 duplicate_batch = _take_active_batch_duplicate(
                     job_id,
                     bot_id,
@@ -517,8 +537,11 @@ def _bot_worker(
                     batch = duplicate_batch
                     break
 
-                # 4. No eligible work now, but active attempts
-                # are still running. Wait for them to finish.
+                # ------------------------------------------------
+                # 5. No eligible work, but attempts are running.
+                # Wait for an attempt to finish.
+                # ------------------------------------------------
+
                 if scheduler["active_count"] > 0:
 
                     _log_scheduler(
@@ -530,7 +553,11 @@ def _bot_worker(
                     scheduler_condition.wait()
                     continue
 
-                # 5. No free work and no active attempts remain.
+                # ------------------------------------------------
+                # 6. No free batches and no active attempts.
+                # This bot is finished for this cycle.
+                # ------------------------------------------------
+
                 _log_scheduler(
                     f"{bot_id.upper()}: No work available.",
                     bot_id,
@@ -608,7 +635,6 @@ def _run_translation_cycle(
         bot_ids,
     )
 
-    # Stable original order for parallel duplicate selection.
     batch_order = {
         make_batch_id(batch): index
         for index, batch in enumerate(batches)
@@ -641,8 +667,7 @@ def _run_translation_cycle(
 
     try:
 
-        # Record initial distribution in Model Usage Log
-        # and in the existing bot event table.
+        # Log the complete initial distribution.
         for bot_id, bot_batches in assignments.items():
 
             _log_scheduler(
@@ -682,16 +707,16 @@ def _run_translation_cycle(
             bot_threads.append(thread)
             thread.start()
 
-        # All workers must finish before storage shutdown.
+        # All bot workers must finish before storage shutdown.
         for thread in bot_threads:
             thread.join()
 
     finally:
 
-        # No more producers remain. Drain all storage operations.
+        # No more producers remain. Drain the storage queue.
         storage_queue.join()
 
-        # Stop the single storage writer.
+        # Stop the single SQLite writer.
         storage_queue.put(None)
         storage_queue.join()
         storage_thread.join()
@@ -764,8 +789,6 @@ def _translation_child_entry(job_id, connection):
                 glossary,
             )
 
-        # Exactly one cycle per resume_translation_job call.
-        # No loop and no automatic second round.
         _log_scheduler(
             f"TRANSLATION_CYCLE: Translation cycle completed "
             f"with {total_errors} errors."
@@ -782,8 +805,8 @@ def _translation_child_entry(job_id, connection):
             f"errors={total_errors}"
         )
 
-        # Finalization is attempted only after all bot threads
-        # have stopped and the storage queue has been drained.
+        # Finalize only after all bot workers have stopped
+        # and the storage queue has been completely drained.
         result = _finalize_translation_job(job_id)
 
         result["translation_errors"] = total_errors
