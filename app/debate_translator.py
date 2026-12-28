@@ -21,9 +21,10 @@ from app.gateway_logging import log_model_usage
 
 
 # Scheduler states
-INITIAL = "INITIAL"
+INITIAL_DISTRIBUTION = "INITIAL_DISTRIBUTION"
 FREE_BATCHES_AVAILABLE = "FREE_BATCHES_AVAILABLE"
 ACTIVE_BATCHES_ONLY = "ACTIVE_BATCHES_ONLY"
+DRAINED = "DRAINED"
 
 
 def _log_scheduler(message, bot_id="scheduler"):
@@ -112,12 +113,28 @@ def _storage_worker(job_id, storage_queue, error_state):
             storage_queue.task_done()
 
 
+
 def _initial_batch_assignment(batches, bot_ids):
     if not bot_ids:
         raise RuntimeError("No active bot IDs.")
+
     assignments = {bot_id: [] for bot_id in bot_ids}
+
+    total_batches = len(batches)
+    bot_count = len(bot_ids)
+
     for index, batch in enumerate(batches):
-        assignments[bot_ids[index % len(bot_ids)]].append(batch)
+        bot_index = index % bot_count
+        assignments[bot_ids[bot_index]].append(batch)
+
+    assigned_count = sum(len(items) for items in assignments.values())
+
+    if assigned_count != total_batches:
+        raise RuntimeError(
+            "Initial batch distribution mismatch: "
+            f"total={total_batches}, assigned={assigned_count}"
+        )
+
     return assignments
 
 
@@ -129,7 +146,8 @@ class TranslationScheduler:
         self.bot_ids = list(bot_ids)
         self.storage_queue = storage_queue
         self.condition = threading.Condition()
-        self.assignments = _initial_batch_assignment(batches, bot_ids)
+        self.state = INITIAL_DISTRIBUTION
+        self.assignments = _initial_batch_assignment(batches, self.bot_ids)
         self.waiting = deque()
         self.waiting_set = set()
         self.duplicate_delivery = {}
@@ -158,16 +176,31 @@ class TranslationScheduler:
     def _has_free_batches_locked(self):
         return any(self.assignments[bot] for bot in self.bot_ids)
 
+    
     def _refresh_state_locked(self):
-        if self.state == INITIAL:
-            self.state = (
-                FREE_BATCHES_AVAILABLE
-                if self._has_free_batches_locked()
-                else ACTIVE_BATCHES_ONLY
-            )
-        elif self.state == FREE_BATCHES_AVAILABLE:
-            if not self._has_free_batches_locked():
+        has_free = self._has_free_batches_locked()
+    
+        has_active = any(
+            info["active_attempts"]
+            for info in self.active_batches.values()
+        )
+    
+        if self.state == INITIAL_DISTRIBUTION:
+            if has_free:
+                self.state = FREE_BATCHES_AVAILABLE
+            elif has_active:
                 self.state = ACTIVE_BATCHES_ONLY
+            else:
+                self.state = DRAINED
+    
+        elif has_free:
+            self.state = FREE_BATCHES_AVAILABLE
+    
+        elif has_active:
+            self.state = ACTIVE_BATCHES_ONLY
+    
+        else:
+            self.state = DRAINED
 
     def start_original(self, bot_id, batch):
         batch_id = make_batch_id(batch)
@@ -235,6 +268,28 @@ class TranslationScheduler:
         while self.waiting:
             self._refresh_state_locked()
             receiver_id = self.waiting[0]
+
+            if self.state == DRAINED:
+                while self.waiting:
+                    bot_id = self.waiting.popleft()
+                    self.waiting_set.discard(bot_id)
+                    self.finished.add(bot_id)
+            
+                    _log_scheduler(
+                        f"{bot_id.upper()}: No work available.",
+                        bot_id,
+                    )
+            
+                    _queue_bot_event(
+                        self.storage_queue,
+                        self.job_id,
+                        "",
+                        bot_id,
+                        "BOT_FINISHED",
+                    )
+            
+                self.condition.notify_all()
+                return
 
             if self.state == FREE_BATCHES_AVAILABLE:
                 source_id = self._largest_source_locked(receiver_id)
