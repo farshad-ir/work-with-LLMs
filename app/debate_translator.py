@@ -333,20 +333,32 @@ class TranslationScheduler:
                 # No eligible active batch. Wait for running attempts,
                 # or finish all idle bots when the cycle has drained.
                 # if self.active_count == 0:
-                if not self._has_active_attempts_locked():    
+                if not self._has_active_attempts_locked():
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
                         self.finished.add(bot_id)
+
                         _log_scheduler(
                             f"{bot_id.upper()}: No work available.",
                             bot_id,
                         )
+
                         _queue_bot_event(
                             self.storage_queue, self.job_id,
                             "", bot_id, "BOT_FINISHED",
                         )
+
                     self.condition.notify_all()
+
+                else:
+                    _log_scheduler(
+                        f"{receiver_id.upper()}: "
+                        "No unclaimed active batch; "
+                        "waiting for active attempts.",
+                        receiver_id,
+                    )
+
                 return
 
     def request_work(self, bot_id):
