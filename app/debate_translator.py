@@ -70,6 +70,7 @@ def _storage_worker(job_id, storage_queue, error_state):
                     item["job_id"], item["batch_id"],
                     item["bot_id"], item["event"],
                 )
+            
             elif kind == "save":
                 saved = 0
                 rejected = 0
@@ -82,6 +83,32 @@ def _storage_worker(job_id, storage_queue, error_state):
                         saved += 1
                     else:
                         rejected += 1
+            
+                # LOG EVERY SAVE RESULT to model usage logger
+                batch_id = item["batch_id"]
+                if saved:
+                    try:
+                        log_model_usage(
+                            consumer=item["bot_id"],
+                            model=item["model_key"],
+                            provider="db_saver",
+                            value=saved,
+                            status_event=f"BATCH_SAVED batch={batch_id}",
+                        )
+                    except Exception:
+                        traceback.print_exc()
+                if rejected:
+                    try:
+                        log_model_usage(
+                            consumer=item["bot_id"],
+                            model=item["model_key"],
+                            provider="db_saver",
+                            value=0,
+                            status_event=f"BATCH_NOT_SAVED batch={batch_id} not_saved={rejected}",
+                        )
+                    except Exception:
+                        traceback.print_exc()
+            
                 if saved:
                     _queue_storage_events = (
                         ("bot", "BATCH_SAVED"),
@@ -90,21 +117,16 @@ def _storage_worker(job_id, storage_queue, error_state):
                     for target, event in _queue_storage_events:
                         if target == "bot":
                             record_bot_event(
-                                job_id, item["batch_id"],
+                                job_id, batch_id,
                                 item["bot_id"], event,
                             )
                         else:
                             record_job_event(
                                 job_id, event, item["bot_id"],
-                                item["batch_id"],
-                            )
-                if rejected:
-                    print(
-                        "[TRANSLATION SAVE] "
-                        f"batch={item['batch_id']} "
-                        f"not_saved={rejected} "
-                        "(already translated or save rejected)"
-                    )
+                                batch_id,
+                            ) 
+        
+        
         except Exception:
             _increment_error(error_state)
             print("[STORAGE WORKER ERROR]")
@@ -248,12 +270,14 @@ class TranslationScheduler:
         # Largest queue; stable tie-break by configured bot order.
         return max(candidates, key=lambda x: (x[0], -x[1]))[2]
 
+    
     def _next_duplicate_locked(self, receiver_id):
         eligible = [
             (info["order_index"], batch_id, info)
             for batch_id, info in self.active_batches.items()
             if info["duplicate_assigned_to"] is None
             and info["active_attempts"]
+            and len(info["active_attempts"]) < 2   # <-- ADD THIS LINE
         ]
         if not eligible:
             return None
@@ -261,7 +285,7 @@ class TranslationScheduler:
         # Reserve under the same lock: no second bot can claim it.
         info["duplicate_assigned_to"] = receiver_id
         info["active_attempts"].add(receiver_id)
-        
+        self.active_count += 1
         self.duplicate_delivery[receiver_id] = info["batch"]
         _queue_bot_event(
             self.storage_queue, self.job_id, batch_id,
@@ -274,7 +298,8 @@ class TranslationScheduler:
             receiver_id,
         )
         return info["batch"]
-
+    
+    
     def _dispatch_locked(self):
         while self.waiting:
             self._refresh_state_locked()
@@ -322,6 +347,7 @@ class TranslationScheduler:
                 self.state = ACTIVE_BATCHES_ONLY
                 continue
 
+            
             if self.state == ACTIVE_BATCHES_ONLY:
                 duplicate = self._next_duplicate_locked(receiver_id)
                 if duplicate is not None:
@@ -329,36 +355,22 @@ class TranslationScheduler:
                     self.waiting_set.remove(receiver_id)
                     self.condition.notify_all()
                     continue
-
                 # No eligible active batch. Wait for running attempts,
                 # or finish all idle bots when the cycle has drained.
-                # if self.active_count == 0:
-                if not self._has_active_attempts_locked():
+                if self.active_count == 0:
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
                         self.finished.add(bot_id)
-
                         _log_scheduler(
                             f"{bot_id.upper()}: No work available.",
                             bot_id,
                         )
-
                         _queue_bot_event(
                             self.storage_queue, self.job_id,
                             "", bot_id, "BOT_FINISHED",
                         )
-
                     self.condition.notify_all()
-
-                else:
-                    _log_scheduler(
-                        f"{receiver_id.upper()}: "
-                        "No unclaimed active batch; "
-                        "waiting for active attempts.",
-                        receiver_id,
-                    )
-
                 return
 
     def request_work(self, bot_id):
