@@ -129,12 +129,6 @@ def _initial_batch_assignment(batches, bot_ids):
 
     assigned_count = sum(len(items) for items in assignments.values())
 
-    if assigned_count != total_batches:
-        raise RuntimeError(
-            "Initial batch distribution mismatch: "
-            f"total={total_batches}, assigned={assigned_count}"
-        )
-
     return assignments
 
 
@@ -153,12 +147,12 @@ class TranslationScheduler:
         self.duplicate_delivery = {}
         self.finished = set()
         self.active_batches = {}
-        self.active_count = 0
+        
         self.batch_order = {
             make_batch_id(batch): index
             for index, batch in enumerate(batches)
         }
-        self.state = INITIAL
+        
 
         for bot_id, owned in self.assignments.items():
             _log_scheduler(
@@ -177,14 +171,17 @@ class TranslationScheduler:
         return any(self.assignments[bot] for bot in self.bot_ids)
 
     
-    def _refresh_state_locked(self):
-        has_free = self._has_free_batches_locked()
     
-        has_active = any(
+    def _has_active_attempts_locked(self):
+        return any(
             info["active_attempts"]
             for info in self.active_batches.values()
         )
-    
+
+    def _refresh_state_locked(self):
+        has_free = self._has_free_batches_locked()
+        has_active = self._has_active_attempts_locked()
+
         if self.state == INITIAL_DISTRIBUTION:
             if has_free:
                 self.state = FREE_BATCHES_AVAILABLE
@@ -192,15 +189,29 @@ class TranslationScheduler:
                 self.state = ACTIVE_BATCHES_ONLY
             else:
                 self.state = DRAINED
-    
-        elif has_free:
-            self.state = FREE_BATCHES_AVAILABLE
-    
-        elif has_active:
-            self.state = ACTIVE_BATCHES_ONLY
-    
+
+        elif self.state == FREE_BATCHES_AVAILABLE:
+            if not has_free:
+                if has_active:
+                    self.state = ACTIVE_BATCHES_ONLY
+                else:
+                    self.state = DRAINED
+
+        elif self.state == ACTIVE_BATCHES_ONLY:
+            if not has_active:
+                self.state = DRAINED
+
+        elif self.state == DRAINED:
+            if has_free or has_active:
+                raise RuntimeError(
+                    "Scheduler invariant violated: "
+                    "work appeared after DRAINED."
+                )
+
         else:
-            self.state = DRAINED
+            raise RuntimeError(
+                f"Unknown scheduler state: {self.state}"
+            )
 
     def start_original(self, bot_id, batch):
         batch_id = make_batch_id(batch)
@@ -214,7 +225,7 @@ class TranslationScheduler:
                 "active_attempts": {bot_id},
                 "order_index": self.batch_order[batch_id],
             }
-            self.active_count += 1
+            
             self.condition.notify_all()
 
     def finish_attempt(self, bot_id, batch):
@@ -223,7 +234,7 @@ class TranslationScheduler:
             info = self.active_batches.get(batch_id)
             if info is not None and bot_id in info["active_attempts"]:
                 info["active_attempts"].remove(bot_id)
-                self.active_count -= 1
+                
             self.condition.notify_all()
 
     def _largest_source_locked(self, receiver_id):
@@ -250,7 +261,7 @@ class TranslationScheduler:
         # Reserve under the same lock: no second bot can claim it.
         info["duplicate_assigned_to"] = receiver_id
         info["active_attempts"].add(receiver_id)
-        self.active_count += 1
+        
         self.duplicate_delivery[receiver_id] = info["batch"]
         _queue_bot_event(
             self.storage_queue, self.job_id, batch_id,
@@ -321,7 +332,8 @@ class TranslationScheduler:
 
                 # No eligible active batch. Wait for running attempts,
                 # or finish all idle bots when the cycle has drained.
-                if self.active_count == 0:
+                # if self.active_count == 0:
+                if not self._has_active_attempts_locked():    
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
