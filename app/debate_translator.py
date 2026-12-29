@@ -277,6 +277,7 @@ class TranslationScheduler:
             self.condition.notify_all()
 
     
+    
     def disable_and_release(self, bot_id, batch):
         batch_id = make_batch_id(batch)
         released = False
@@ -286,20 +287,20 @@ class TranslationScheduler:
     
             info = self.active_batches.get(batch_id)
     
-            
             if info is not None:
                 info["active_attempts"].discard(bot_id)
-            
+    
                 if not info["active_attempts"]:
                     completed = info["completed"]
                     del self.active_batches[batch_id]
-            
+    
                     if not completed:
                         self.assignments[bot_id].insert(0, batch)
                         released = True
-                        else:
-                            self.assignments[bot_id].insert(0, batch)
-                            released = True
+    
+            else:
+                self.assignments[bot_id].insert(0, batch)
+                released = True
     
             # بات غیرفعال دیگر نباید در صف انتظار باقی بماند.
             if bot_id in self.waiting_set:
