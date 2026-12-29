@@ -1806,6 +1806,7 @@ in Persian."""
 # BUILD TRANSLATION PROMPT
 # ============================================================
 
+
 def build_batch_translation_prompt(
     items: list[dict],
     glossary: Optional[list[dict]] = None,
@@ -1869,16 +1870,16 @@ def build_batch_translation_prompt(
         + "- I_AM_NOT_A_TRANSLATOR: You cannot perform this "
         + "translation task.\n"
         + "\n"
-        + "If you select TRANSLATED_OK, return every requested "
-        + "id exactly once with a complete Persian translation.\n"
-        + "For every other status, do not return partial "
-        + "translations.\n"
+        + "OUTPUT FORMAT RULES\n"
+        + "If your status is TRANSLATED_OK:\n"
+        + "Return a valid JSON array containing every requested "
+        + "id exactly once, with its complete Persian translation.\n"
+        + "Then write the final status line.\n"
         + "\n"
-        + "Return the translation as a valid JSON array.\n"
-        + 'Format: [{"id": 1, "translation": "Persian text"}]\n'
+        + "If your status is anything other than TRANSLATED_OK:\n"
+        + "Return ONLY the status line.\n"
+        + "Do not return a JSON array or partial translations.\n"
         + "\n"
-        + "The response must contain the JSON array first, "
-        + "followed by one status line.\n"
         + "The final line MUST use exactly this format:\n"
         + "TRANSLATION_STATUS: STATUS_CODE\n"
         + "Replace STATUS_CODE with exactly one of the six "
@@ -1895,23 +1896,18 @@ def build_batch_translation_prompt(
 
 
 
+
+
 def translate_batch(
     job_id: str,
     batch: list[dict],
     consumer_id: str,
 ) -> dict:
     """
-    Translate a batch only while its job is active.
-
-    Missing, malformed, or empty translations remain pending.
+    Translate one batch and save it only after successful
+    status and structural validation.
     """
 
-    requested_ids = {
-        int(item["part_id"])
-        for item in batch
-    }
-
-    
     if not batch:
         return {
             "consumer_id": consumer_id,
@@ -1921,13 +1917,26 @@ def translate_batch(
             "status": "EMPTY",
         }
 
-    # Never prepare or send a request for an inactive job.
+    requested_ids = [
+        int(item["part_id"])
+        for item in batch
+    ]
+
+    if len(requested_ids) != len(set(requested_ids)):
+        return {
+            "consumer_id": consumer_id,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": "INVALID_BATCH",
+        }
+
     if not is_job_active(job_id):
         return {
             "consumer_id": consumer_id,
             "saved_count": 0,
             "requested_count": len(requested_ids),
-            "missing_ids": sorted(requested_ids),
+            "missing_ids": requested_ids,
             "status": "JOB_INACTIVE",
         }
 
@@ -1948,9 +1957,7 @@ def translate_batch(
     response = consult_mt5(
         inquiry={
             "question": prompt,
-            "expected_part_ids": [
-                item["part_id"] for item in batch
-            ],
+            "expected_part_ids": requested_ids,
         },
         consumer_id=consumer_id,
     )
@@ -1970,51 +1977,151 @@ def translate_batch(
     model_key = response.get("model_key", "unknown")
     answer = response.get("answer", "")
 
-    translated_items = parse_partial_json_array(answer)
+    if not isinstance(answer, str) or not answer.strip():
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": "INVALID_RESPONSE",
+        }
 
-    saved_count = 0
-    seen_ids = set()
+    status_pattern = (
+        r"(?m)^TRANSLATION_STATUS:\s*"
+        r"(TRANSLATED_OK|INSUFFICIENT_CREDIT|LIMIT_EXCEEDED|"
+        r"I_NEED_TO_RETRY|ERROR|I_AM_NOT_A_TRANSLATOR)\s*$"
+    )
+
+    status_matches = re.findall(status_pattern, answer)
+
+    if len(status_matches) != 1:
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": "INVALID_STATUS",
+        }
+
+    translation_status = status_matches[0]
+
+    if translation_status != "TRANSLATED_OK":
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": translation_status,
+        }
+
+    status_line = re.search(status_pattern, answer)
+
+    json_text = answer[:status_line.start()].strip()
+
+    try:
+        translated_items = json.loads(json_text)
+    except (ValueError, TypeError):
+        translated_items = None
+
+    if not isinstance(translated_items, list):
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": "INVALID_RESPONSE",
+        }
+
+    expected_ids = set(requested_ids)
+    translations = {}
 
     for item in translated_items:
 
         if not isinstance(item, dict):
-            continue
+            return {
+                "consumer_id": consumer_id,
+                "model_key": model_key,
+                "saved_count": 0,
+                "requested_count": len(requested_ids),
+                "missing_ids": requested_ids,
+                "status": "INVALID_RESPONSE",
+            }
 
-        if "id" not in item or "translation" not in item:
-            continue
+        part_id = item.get("id")
+        translated_text = item.get("translation")
 
-        try:
-            part_id = int(item["id"])
-        except (TypeError, ValueError):
-            continue
+        if isinstance(part_id, bool) or not isinstance(part_id, int):
+            return {
+                "consumer_id": consumer_id,
+                "model_key": model_key,
+                "saved_count": 0,
+                "requested_count": len(requested_ids),
+                "missing_ids": requested_ids,
+                "status": "INVALID_RESPONSE",
+            }
 
-        if part_id not in requested_ids:
-            continue
+        if part_id not in expected_ids or part_id in translations:
+            return {
+                "consumer_id": consumer_id,
+                "model_key": model_key,
+                "saved_count": 0,
+                "requested_count": len(requested_ids),
+                "missing_ids": requested_ids,
+                "status": "INVALID_RESPONSE",
+            }
 
-        if part_id in seen_ids:
-            continue
+        if not isinstance(translated_text, str) or not translated_text.strip():
+            return {
+                "consumer_id": consumer_id,
+                "model_key": model_key,
+                "saved_count": 0,
+                "requested_count": len(requested_ids),
+                "missing_ids": requested_ids,
+                "status": "INVALID_RESPONSE",
+            }
 
-        seen_ids.add(part_id)
+        translations[part_id] = translated_text.strip()
 
-        translated_text = item["translation"]
+    missing_ids = sorted(expected_ids - set(translations))
 
-        if not isinstance(translated_text, str):
-            continue
+    if missing_ids:
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": missing_ids,
+            "status": "INVALID_RESPONSE",
+        }
 
-        
+    if not is_job_active(job_id):
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": 0,
+            "requested_count": len(requested_ids),
+            "missing_ids": requested_ids,
+            "status": "JOB_INACTIVE",
+        }
+
+    saved_count = 0
+
+    for part_id in requested_ids:
         if save_translated_segment(
             job_id=job_id,
             part_id=part_id,
-            translated_text=translated_text,
+            translated_text=translations[part_id],
             model_key=model_key,
-            ##consumer_id=consumer_id,
-            ##batch_id=batch_id,
         ):
             saved_count += 1
+        else:
+            break
 
-    missing_ids = sorted(requested_ids - seen_ids)
-
-    if saved_count > 0:
+    if saved_count == len(requested_ids):
         record_bot_event(
             job_id, batch_id, consumer_id, "BATCH_SAVED"
         )
@@ -2022,13 +2129,22 @@ def translate_batch(
             job_id, "BATCH_SAVED", consumer_id, batch_id
         )
 
+        return {
+            "consumer_id": consumer_id,
+            "model_key": model_key,
+            "saved_count": saved_count,
+            "requested_count": len(requested_ids),
+            "missing_ids": [],
+            "status": "TRANSLATED_OK",
+        }
+
     return {
         "consumer_id": consumer_id,
         "model_key": model_key,
         "saved_count": saved_count,
         "requested_count": len(requested_ids),
-        "missing_ids": missing_ids,
-        "status": "COMPLETED",
+        "missing_ids": requested_ids[saved_count:],
+        "status": "SAVE_FAILED",
     }
 
 
