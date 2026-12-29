@@ -660,22 +660,17 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
             )
 
         # Save only after the entire batch has passed validation.
-        storage_queue.put({
+        # storage_queue.put({
+        # Return the validated result.
+        # The worker will submit it to storage only if the scheduler
+        # accepts this attempt as the first successful result.
+        return {
             "type": "save",
             "batch_id": batch_id,
             "bot_id": bot_id,
             "model_key": response.get("model_key", "unknown"),
             "translations": translations,
-        })
-
-        _queue_bot_event(
-            storage_queue,
-            job_id,
-            batch_id,
-            bot_id,
-            "BATCH_TRANSLATION_ACCEPTED",
-        )
-        return
+        }
 
     raise RuntimeError(
         f"{bot_id}: translation attempts exhausted."
