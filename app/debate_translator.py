@@ -555,36 +555,6 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
             )
 
 
-
-        status_matches = list(re.finditer(
-            r"(?m)^TRANSLATION_STATUS:\s*([A-Z_]+)\s*$",
-            answer,
-        ))
-
-        if len(status_matches) != 1:
-            diagnostic_status = (
-                "STATUS_MISSING" if not status_matches
-                else "STATUS_DUPLICATED"
-            )
-
-            log_model_usage(
-                consumer=bot_id,
-                model=response.get(
-                    "model_key", FIXED_BOT_MODELS[bot_id]
-                ),
-                provider="translator",
-                value=0,
-                status_event=(
-                    f"MODEL_STATUS batch={batch_id} "
-                    f"attempt={attempt} "
-                    f"status={diagnostic_status}"
-                ),
-            )
-
-            raise RuntimeError(
-                f"{bot_id}: missing or duplicated translation status."
-            )
-
         status_match = status_matches[0]
         status = status_match.group(1)
 
