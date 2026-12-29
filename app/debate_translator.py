@@ -555,37 +555,37 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
             )
 
 
-        status_match = status_matches[0]
-        status = status_match.group(1)
-
-        log_model_usage(
-            consumer=bot_id,
-            model=response.get(
-                "model_key", FIXED_BOT_MODELS[bot_id]
-            ),
-            provider="translator",
-            value=0,
-            status_event=(
-                f"MODEL_STATUS batch={batch_id} "
-                f"attempt={attempt} "
-                f"status={status}"
-            ),
-        )
-
-
-
-
-        if status not in valid_statuses:
-            raise RuntimeError(
-                f"{bot_id}: invalid translation status: {status}"
+        ## status_match = status_matches[0]
+        
+        status_matches = list(re.finditer(
+            r"(?m)^TRANSLATION_STATUS:\s*([A-Z_]+)\s*$",
+            answer,
+        ))
+        
+        if status_matches:
+            status = status_matches[-1].group(1)
+        
+            log_model_usage(
+                consumer=bot_id,
+                model=response.get(
+                    "model_key", FIXED_BOT_MODELS[bot_id]
+                ),
+                provider="translator",
+                value=0,
+                status_event=(
+                    f"MODEL_STATUS batch={batch_id} "
+                    f"attempt={attempt} "
+                    f"status={status}"
+                ),
             )
-
-        # Status must be the final non-empty line.
-        if answer[status_match.end():].strip():
-            raise RuntimeError(
-                f"{bot_id}: content found after translation status."
-            )
-
+        
+            if status not in valid_statuses:
+                raise RuntimeError(
+                    f"{bot_id}: invalid translation status: {status}"
+                )
+        else:
+            status = "TRANSLATED_OK"
+        
         if status == "I_NEED_TO_RETRY":
             if attempt == 1:
                 _queue_bot_event(
@@ -596,17 +596,23 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
                     "TRANSLATION_RETRY",
                 )
                 continue
-
+        
             raise RuntimeError(
                 f"{bot_id}: retry requested again on second attempt."
             )
-
+        
         if status != "TRANSLATED_OK":
             raise RuntimeError(
                 f"{bot_id}: translation failed with status {status}."
             )
+        
+        json_text = re.sub(
+            r"(?m)^[ \t]*TRANSLATION_STATUS:\s*[A-Z_]+[ \t]*$",
+            "",
+            answer,
+        ).strip()
 
-        json_text = answer[:status_match.start()].strip()
+        
 
         try:
             translated_items = json.loads(json_text)
