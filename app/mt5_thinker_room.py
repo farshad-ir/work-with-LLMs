@@ -537,6 +537,7 @@ def consult_mt5(
                 f"ends_model_test={ends_model_test}"
             )
 
+            
             _record_result(
                 model_key=model_key,
                 input_chars=input_chars,
@@ -546,6 +547,15 @@ def consult_mt5(
                 consumer_id=consumer_id,
                 ends_model_test=ends_model_test,
             )
+
+            # Fixed translation bots must return control to their worker
+            # after a permanent failure or the third transient failure.
+            if consumer_id in FIXED_BOT_MODELS:
+                if not is_transient or transient_attempt >= 3:
+                    raise RuntimeError(
+                        f"Fixed translation bot request failed "
+                        f"({error_type}): {exc}"
+                    ) from exc
 
             time.sleep(1)
 
