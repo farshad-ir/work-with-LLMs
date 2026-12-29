@@ -524,17 +524,7 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
             bot_id,
             "MT5_REQUEST_STARTED",
         )
-        log_model_usage(
-            consumer=bot_id,
-            model=FIXED_BOT_MODELS[bot_id],
-            provider="translator",
-            value=0,
-            status_event=(
-                f"MODEL_REQUEST batch={batch_id} "
-                f"attempt={attempt} "
-                f"prompt={prompt!r}"
-            ),
-        )
+
         response = consult_mt5(
             inquiry={
                 "question": prompt,
@@ -543,21 +533,7 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
             consumer_id=bot_id,
         )
 
-        log_model_usage(
-            consumer=bot_id,
-            model=(
-                response.get("model_key", FIXED_BOT_MODELS[bot_id])
-                if isinstance(response, dict)
-                else FIXED_BOT_MODELS[bot_id]
-            ),
-            provider="translator",
-            value=0,
-            status_event=(
-                f"MODEL_RAW_RESPONSE batch={batch_id} "
-                f"attempt={attempt} "
-                f"response={response!r}"
-            ),
-        )
+
         _queue_bot_event(
             storage_queue,
             job_id,
@@ -578,24 +554,44 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
                 f"{bot_id}: empty or invalid MT5 answer."
             )
 
+
+
         status_matches = list(re.finditer(
             r"(?m)^TRANSLATION_STATUS:\s*([A-Z_]+)\s*$",
             answer,
         ))
 
         if len(status_matches) != 1:
+            diagnostic_status = (
+                "STATUS_MISSING" if not status_matches
+                else "STATUS_DUPLICATED"
+            )
+
+            log_model_usage(
+                consumer=bot_id,
+                model=response.get(
+                    "model_key", FIXED_BOT_MODELS[bot_id]
+                ),
+                provider="translator",
+                value=0,
+                status_event=(
+                    f"MODEL_STATUS batch={batch_id} "
+                    f"attempt={attempt} "
+                    f"status={diagnostic_status}"
+                ),
+            )
+
             raise RuntimeError(
                 f"{bot_id}: missing or duplicated translation status."
             )
 
         status_match = status_matches[0]
         status = status_match.group(1)
-        
+
         log_model_usage(
             consumer=bot_id,
             model=response.get(
-                "model_key",
-                FIXED_BOT_MODELS[bot_id],
+                "model_key", FIXED_BOT_MODELS[bot_id]
             ),
             provider="translator",
             value=0,
@@ -605,6 +601,9 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
                 f"status={status}"
             ),
         )
+
+
+
 
         if status not in valid_statuses:
             raise RuntimeError(
