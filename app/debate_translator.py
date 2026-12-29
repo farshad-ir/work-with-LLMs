@@ -704,16 +704,54 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
 
         try:
             if not is_job_active(job_id):
-                scheduler.finish_attempt(bot_id, batch,)
+                scheduler.finish_attempt(bot_id, batch)
                 return
 
-            _translate_one_batch(
+            save_item = _translate_one_batch(
                 job_id,
                 batch,
                 bot_id,
                 glossary,
                 storage_queue,
             )
+
+            # Validate the returned result before marking the batch complete.
+            if (
+                not isinstance(save_item, dict)
+                or save_item.get("type") != "save"
+                or save_item.get("batch_id") != make_batch_id(batch)
+                or save_item.get("bot_id") != bot_id
+            ):
+                raise RuntimeError(
+                    f"{bot_id}: invalid result returned for batch."
+                )
+
+            # Only the first successful attempt is accepted.
+            accepted = scheduler.finish_attempt(
+                bot_id,
+                batch,
+                successful=True,
+            )
+
+            if accepted:
+                storage_queue.put(save_item)
+
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    bot_id,
+                    "BATCH_TRANSLATION_ACCEPTED",
+                )
+            else:
+                # Another parallel attempt already won.
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    bot_id,
+                    "BATCH_DUPLICATE_RESULT_IGNORED",
+                )
 
         except Exception:
             _increment_error(error_state)
@@ -736,10 +774,6 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
             scheduler.disable_and_release(bot_id, batch)
             return
 
-        else:
-            # Successful handoff to storage_queue completes the batch
-            # from the worker's perspective.
-            scheduler.finish_attempt(bot_id, batch,  successful=True,)
 
     
 
