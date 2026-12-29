@@ -285,7 +285,7 @@ class TranslationScheduler:
         # Reserve under the same lock: no second bot can claim it.
         info["duplicate_assigned_to"] = receiver_id
         info["active_attempts"].add(receiver_id)
-        self.active_count += 1
+        
         self.duplicate_delivery[receiver_id] = info["batch"]
         _queue_bot_event(
             self.storage_queue, self.job_id, batch_id,
@@ -357,7 +357,8 @@ class TranslationScheduler:
                     continue
                 # No eligible active batch. Wait for running attempts,
                 # or finish all idle bots when the cycle has drained.
-                if self.active_count == 0:
+                if not self._has_active_attempts_locked()
+                ##if self.active_count == 0:
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
