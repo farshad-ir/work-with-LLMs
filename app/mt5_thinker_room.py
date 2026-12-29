@@ -31,6 +31,7 @@ from app.ultra_models import (
 
 
 
+GATEWAY_LOG_ENABLED = True
 
 FIXED_BOT_MODELS = {
     "bot1": "agnes:agnes-2.5-flash",
