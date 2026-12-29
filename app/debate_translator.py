@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import multiprocessing
+import json
+import re
 import queue
 import threading
 import traceback
@@ -8,7 +10,7 @@ from collections import deque
 
 from app.debate_translator_reference import (
     submit_content, process_next_job, partition_segments,
-    build_batch_translation_prompt, parse_partial_json_array,
+    build_batch_translation_prompt, 
     save_translated_segment, get_pending_translation_segments,
     get_job_glossary, claim_translation_job, is_job_active,
     fail_job, record_bot_event, record_job_event,
@@ -168,6 +170,7 @@ class TranslationScheduler:
         self.waiting_set = set()
         self.duplicate_delivery = {}
         self.finished = set()
+        self.disabled_bots = set()
         self.active_batches = {}
         
         self.batch_order = {
@@ -219,9 +222,12 @@ class TranslationScheduler:
                 else:
                     self.state = DRAINED
 
+        
         elif self.state == ACTIVE_BATCHES_ONLY:
             if not has_active:
-                self.state = DRAINED
+                self.state = (
+                    FREE_BATCHES_AVAILABLE if has_free else DRAINED
+                )
 
         elif self.state == DRAINED:
             if has_free or has_active:
@@ -259,6 +265,65 @@ class TranslationScheduler:
                 
             self.condition.notify_all()
 
+    
+    def disable_and_release(self, bot_id, batch):
+        batch_id = make_batch_id(batch)
+        released = False
+    
+        with self.condition:
+            self.disabled_bots.add(bot_id)
+    
+            info = self.active_batches.get(batch_id)
+    
+            if info is not None:
+                info["active_attempts"].discard(bot_id)
+    
+                # اگر بات دیگری هنوز همین batch را اجرا می‌کند،
+                # فعلاً batch را دوباره آزاد نمی‌کنیم.
+                if not info["active_attempts"]:
+                    del self.active_batches[batch_id]
+                    self.assignments[bot_id].insert(0, batch)
+                    released = True
+            else:
+                self.assignments[bot_id].insert(0, batch)
+                released = True
+    
+            # بات غیرفعال دیگر نباید در صف انتظار باقی بماند.
+            if bot_id in self.waiting_set:
+                self.waiting_set.remove(bot_id)
+                self.waiting.remove(bot_id)
+    
+            self.finished.add(bot_id)
+    
+            self._refresh_state_locked()
+            self.condition.notify_all()
+    
+        _queue_bot_event(
+            self.storage_queue,
+            self.job_id,
+            batch_id,
+            bot_id,
+            "BOT_DISABLED",
+        )
+    
+        if released:
+            _queue_bot_event(
+                self.storage_queue,
+                self.job_id,
+                batch_id,
+                bot_id,
+                "BATCH_RELEASED",
+            )
+    
+        _log_scheduler(
+            f"{bot_id.upper()}: Disabled for this cycle. "
+            f"Failed batch released={released}. "
+            "Unstarted assigned batches remain available "
+            "for redistribution.",
+            bot_id,
+        )
+    ##
+    
     def _largest_source_locked(self, receiver_id):
         candidates = [
             (len(self.assignments[bot]), index, bot)
@@ -377,6 +442,8 @@ class TranslationScheduler:
 
     def request_work(self, bot_id):
         with self.condition:
+            if bot_id in self.disabled_bots:
+                return False
             if bot_id not in self.waiting_set and bot_id not in self.finished:
                 self.waiting.append(bot_id)
                 self.waiting_set.add(bot_id)
@@ -400,95 +467,263 @@ class TranslationScheduler:
                 self.condition.wait()
 
 
+
 def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
     batch_id = make_batch_id(batch)
+
     _queue_bot_event(
         storage_queue, job_id, batch_id, bot_id, "BATCH_RECEIVED"
     )
-    prompt = build_batch_translation_prompt(batch, glossary=glossary)
-    _queue_bot_event(
-        storage_queue, job_id, batch_id, bot_id, "MT5_REQUEST_STARTED"
-    )
-    response = consult_mt5(
-        inquiry={
-            "question": prompt,
-            "expected_part_ids": [item["part_id"] for item in batch],
-        },
-        consumer_id=bot_id,
-    )
-    _queue_bot_event(
-        storage_queue, job_id, batch_id, bot_id, "MT5_RESPONSE_RECEIVED"
-    )
-    if not isinstance(response, dict) or not response.get("success"):
-        raise RuntimeError(f"{bot_id}: unsuccessful MT5 response.")
 
-    translated_items = parse_partial_json_array(response.get("answer", ""))
-    expected_ids = {int(item["part_id"]) for item in batch}
-    seen_ids = set()
-    translations = []
-    for item in translated_items:
-        if not isinstance(item, dict) or "id" not in item or "translation" not in item:
-            continue
+    prompt = build_batch_translation_prompt(
+        batch,
+        glossary=glossary,
+    )
+
+    expected_ids = [int(item["part_id"]) for item in batch]
+    expected_id_set = set(expected_ids)
+
+    valid_statuses = {
+        "TRANSLATED_OK",
+        "INSUFFICIENT_CREDIT",
+        "LIMIT_EXCEEDED",
+        "I_NEED_TO_RETRY",
+        "ERROR",
+        "I_AM_NOT_A_TRANSLATOR",
+    }
+
+    for attempt in range(1, 3):
+        _queue_bot_event(
+            storage_queue,
+            job_id,
+            batch_id,
+            bot_id,
+            "MT5_REQUEST_STARTED",
+        )
+
+        response = consult_mt5(
+            inquiry={
+                "question": prompt,
+                "expected_part_ids": expected_ids,
+            },
+            consumer_id=bot_id,
+        )
+
+        _queue_bot_event(
+            storage_queue,
+            job_id,
+            batch_id,
+            bot_id,
+            "MT5_RESPONSE_RECEIVED",
+        )
+
+        if not isinstance(response, dict) or not response.get("success"):
+            raise RuntimeError(
+                f"{bot_id}: unsuccessful MT5 response."
+            )
+
+        answer = response.get("answer")
+
+        if not isinstance(answer, str) or not answer.strip():
+            raise RuntimeError(
+                f"{bot_id}: empty or invalid MT5 answer."
+            )
+
+        status_matches = list(re.finditer(
+            r"(?m)^TRANSLATION_STATUS:\s*([A-Z_]+)\s*$",
+            answer,
+        ))
+
+        if len(status_matches) != 1:
+            raise RuntimeError(
+                f"{bot_id}: missing or duplicated translation status."
+            )
+
+        status_match = status_matches[0]
+        status = status_match.group(1)
+
+        if status not in valid_statuses:
+            raise RuntimeError(
+                f"{bot_id}: invalid translation status: {status}"
+            )
+
+        # Status must be the final non-empty line.
+        if answer[status_match.end():].strip():
+            raise RuntimeError(
+                f"{bot_id}: content found after translation status."
+            )
+
+        if status == "I_NEED_TO_RETRY":
+            if attempt == 1:
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    batch_id,
+                    bot_id,
+                    "TRANSLATION_RETRY",
+                )
+                continue
+
+            raise RuntimeError(
+                f"{bot_id}: retry requested again on second attempt."
+            )
+
+        if status != "TRANSLATED_OK":
+            raise RuntimeError(
+                f"{bot_id}: translation failed with status {status}."
+            )
+
+        json_text = answer[:status_match.start()].strip()
+
         try:
-            part_id = int(item["id"])
-        except (TypeError, ValueError):
-            continue
-        translated_text = item["translation"]
-        if (part_id in expected_ids and part_id not in seen_ids
-                and isinstance(translated_text, str) and translated_text.strip()):
+            translated_items = json.loads(json_text)
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise RuntimeError(
+                f"{bot_id}: malformed translation JSON."
+            ) from exc
+
+        if not isinstance(translated_items, list):
+            raise RuntimeError(
+                f"{bot_id}: translation result is not a JSON array."
+            )
+
+        seen_ids = set()
+        translations = []
+
+        for item in translated_items:
+            if not isinstance(item, dict):
+                raise RuntimeError(
+                    f"{bot_id}: invalid translation item."
+                )
+
+            part_id = item.get("id")
+            translated_text = item.get("translation")
+
+            if (
+                not isinstance(part_id, int)
+                or isinstance(part_id, bool)
+            ):
+                raise RuntimeError(
+                    f"{bot_id}: invalid part ID in translation."
+                )
+
+            if part_id not in expected_id_set:
+                raise RuntimeError(
+                    f"{bot_id}: unexpected part ID {part_id}."
+                )
+
+            if part_id in seen_ids:
+                raise RuntimeError(
+                    f"{bot_id}: duplicate part ID {part_id}."
+                )
+
+            if (
+                not isinstance(translated_text, str)
+                or not translated_text.strip()
+            ):
+                raise RuntimeError(
+                    f"{bot_id}: empty translation for part {part_id}."
+                )
+
             seen_ids.add(part_id)
             translations.append((part_id, translated_text))
 
-    if translations:
+        if seen_ids != expected_id_set:
+            missing_ids = expected_id_set - seen_ids
+            raise RuntimeError(
+                f"{bot_id}: incomplete batch; "
+                f"missing IDs={sorted(missing_ids)}."
+            )
+
+        # Save only after the entire batch has passed validation.
         storage_queue.put({
-            "type": "save", "batch_id": batch_id,
+            "type": "save",
+            "batch_id": batch_id,
             "bot_id": bot_id,
             "model_key": response.get("model_key", "unknown"),
             "translations": translations,
         })
 
+        _queue_bot_event(
+            storage_queue,
+            job_id,
+            batch_id,
+            bot_id,
+            "BATCH_TRANSLATION_ACCEPTED",
+        )
+        return
+
+    raise RuntimeError(
+        f"{bot_id}: translation attempts exhausted."
+    )
+
+
 
 def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state):
     while True:
         batch = None
-        is_duplicate = False
 
         with scheduler.condition:
+            if bot_id in scheduler.disabled_bots:
+                return
+
             if scheduler.assignments[bot_id]:
                 batch = scheduler.assignments[bot_id].pop(0)
                 scheduler.start_original(bot_id, batch)
-            else:
-                pass
 
         if batch is None:
             assigned = scheduler.request_work(bot_id)
+
             if assigned is False:
                 return
+
             if assigned is None:
                 # Free batches were transferred into this bot's queue.
                 continue
+
             batch = assigned
-            is_duplicate = True
 
         try:
             if not is_job_active(job_id):
+                scheduler.finish_attempt(bot_id, batch)
                 return
+
             _translate_one_batch(
-                job_id, batch, bot_id, glossary, storage_queue
+                job_id,
+                batch,
+                bot_id,
+                glossary,
+                storage_queue,
             )
+
         except Exception:
             _increment_error(error_state)
+
             print(
                 f"[BATCH ERROR] bot={bot_id} "
                 f"batch={make_batch_id(batch)}"
             )
             traceback.print_exc()
+
             _queue_bot_event(
-                storage_queue, job_id, make_batch_id(batch),
-                bot_id, "BATCH_FAILED",
+                storage_queue,
+                job_id,
+                make_batch_id(batch),
+                bot_id,
+                "BATCH_FAILED",
             )
-        finally:
+
+            # Disable this bot and release its unfinished work.
+            scheduler.disable_and_release(bot_id, batch)
+            return
+
+        else:
+            # Successful handoff to storage_queue completes the batch
+            # from the worker's perspective.
             scheduler.finish_attempt(bot_id, batch)
+
+    
+
 
 
 def _run_translation_cycle(job_id, batches, bot_ids, glossary):
