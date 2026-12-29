@@ -370,8 +370,11 @@ class TranslationScheduler:
             self.storage_queue, self.job_id, batch_id,
             receiver_id, "BATCH_DUPLICATE_ASSIGNED",
         )
+
+        batch_label = f"BATCH-{info['order_index'] + 1:02d}"
+
         _log_scheduler(
-            f"{receiver_id.upper()}: Received batch {batch_id} "
+            f"{receiver_id.upper()}: Received {batch_label} "
             f"as a parallel attempt (original owner: "
             f"{info['original_owner'].upper()}).",
             receiver_id,
