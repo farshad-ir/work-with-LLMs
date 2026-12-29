@@ -357,8 +357,9 @@ class TranslationScheduler:
                     continue
                 # No eligible active batch. Wait for running attempts,
                 # or finish all idle bots when the cycle has drained.
-                if not self._has_active_attempts_locked()
-                ##if self.active_count == 0:
+                
+                if not self._has_active_attempts_locked():
+                
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
