@@ -435,10 +435,51 @@ def consult_mt5(
                 "stream": False,
             }
 
-            
+
+            response = httpx.post(
+                f"{base_url}/chat/completions",
+                json=request_body,
+                headers=headers,
+                timeout=httpx.Timeout(
+                    180.0,
+                    connect=15.0,
+                ),
+            )
+
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"Provider HTTP {response.status_code}: "
+                    f"{response.text[:500]}"
+                )
+
+            provider_payload = response.json()
+
+            choices = provider_payload.get("choices")
+
+            if (
+                not isinstance(choices, list)
+                or not choices
+                or not isinstance(choices[0], dict)
+            ):
+                raise ValueError(
+                    "Invalid Chat Completions response."
+                )
+
+            message = choices[0].get("message")
+
+            if not isinstance(message, dict):
+                raise ValueError(
+                    "Provider response has no message."
+                )
+
+            answer = message.get("content")
+
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError(
+                    "Provider response content is not text."
+                )
 
             output_chars = len(answer)
-
 
             finish_reason = choices[0].get("finish_reason")
             usage = provider_payload.get("usage")
