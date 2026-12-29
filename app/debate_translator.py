@@ -247,6 +247,7 @@ class TranslationScheduler:
             if batch_id in self.active_batches:
                 raise RuntimeError(f"Batch already active: {batch_id}")
             self.active_batches[batch_id] = {
+                "completed": False,
                 "batch": batch,
                 "original_owner": bot_id,
                 "duplicate_assigned_to": None,
@@ -256,13 +257,23 @@ class TranslationScheduler:
             
             self.condition.notify_all()
 
-    def finish_attempt(self, bot_id, batch):
+    
+    def finish_attempt(self, bot_id, batch, successful=False):
         batch_id = make_batch_id(batch)
+    
         with self.condition:
             info = self.active_batches.get(batch_id)
-            if info is not None and bot_id in info["active_attempts"]:
-                info["active_attempts"].remove(bot_id)
-                
+    
+            if info is not None:
+                if successful:
+                    info["completed"] = True
+    
+                info["active_attempts"].discard(bot_id)
+    
+                if not info["active_attempts"]:
+                    del self.active_batches[batch_id]
+    
+            self._refresh_state_locked()
             self.condition.notify_all()
 
     
@@ -275,18 +286,20 @@ class TranslationScheduler:
     
             info = self.active_batches.get(batch_id)
     
+            
             if info is not None:
                 info["active_attempts"].discard(bot_id)
-    
-                # اگر بات دیگری هنوز همین batch را اجرا می‌کند،
-                # فعلاً batch را دوباره آزاد نمی‌کنیم.
+            
                 if not info["active_attempts"]:
+                    completed = info["completed"]
                     del self.active_batches[batch_id]
-                    self.assignments[bot_id].insert(0, batch)
-                    released = True
-            else:
-                self.assignments[bot_id].insert(0, batch)
-                released = True
+            
+                    if not completed:
+                        self.assignments[bot_id].insert(0, batch)
+                        released = True
+                        else:
+                            self.assignments[bot_id].insert(0, batch)
+                            released = True
     
             # بات غیرفعال دیگر نباید در صف انتظار باقی بماند.
             if bot_id in self.waiting_set:
@@ -685,7 +698,7 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
 
         try:
             if not is_job_active(job_id):
-                scheduler.finish_attempt(bot_id, batch)
+                scheduler.finish_attempt(bot_id, batch,)
                 return
 
             _translate_one_batch(
@@ -720,7 +733,7 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
         else:
             # Successful handoff to storage_queue completes the batch
             # from the worker's perspective.
-            scheduler.finish_attempt(bot_id, batch)
+            scheduler.finish_attempt(bot_id, batch,  successful=True,)
 
     
 
