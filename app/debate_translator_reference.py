@@ -1806,7 +1806,6 @@ in Persian."""
 # BUILD TRANSLATION PROMPT
 # ============================================================
 
-
 def build_batch_translation_prompt(
     items: list[dict],
     glossary: Optional[list[dict]] = None,
@@ -1842,9 +1841,11 @@ def build_batch_translation_prompt(
         + "Translate the natural-language text in EVERY item.\n"
         + "Do not omit, summarize, merge, or reorder any item.\n"
         + "Keep each id exactly unchanged.\n"
-        + "Return the translation as a valid JSON array.\n"
-        + 'Format: [{"id": 1, "translation": "Persian text"}]\n'
         + "Return one object for each input id.\n"
+        + "Preserve Markdown emphasis and internal line breaks.\n"
+        + "Preserve technical identifiers, prices, timestamps, "
+        + "symbols, commands, and model names.\n"
+        + "Do not add explanations or Markdown fences.\n"
         + "\n"
         + "MANDATORY TRANSLATION STATUS\n"
         + "You MUST select exactly ONE of these six statuses:\n"
@@ -1870,26 +1871,27 @@ def build_batch_translation_prompt(
         + "\n"
         + "If you select TRANSLATED_OK, return every requested "
         + "id exactly once with a complete Persian translation.\n"
-        + "For every other status, do not claim successful "
-        + "translation and do not return partial translations.\n"
+        + "For every other status, do not return partial "
+        + "translations.\n"
         + "\n"
-        + "At the very end of your response, write exactly:\n"
+        + "Return the translation as a valid JSON array.\n"
+        + 'Format: [{"id": 1, "translation": "Persian text"}]\n'
+        + "\n"
+        + "The response must contain the JSON array first, "
+        + "followed by one status line.\n"
+        + "The final line MUST use exactly this format:\n"
         + "TRANSLATION_STATUS: STATUS_CODE\n"
         + "Replace STATUS_CODE with exactly one of the six "
         + "status codes listed above.\n"
         + "Do not write anything after the status line.\n"
-        + "Preserve Markdown emphasis and internal line breaks.\n"
-        + "Preserve technical identifiers, prices, timestamps,\n"
-        + "symbols, commands, and model names.\n"
-        + "Do not add explanations or Markdown fences.\n\n"
+        + "\n"
+        + "INPUT DATA:\n"
         + json.dumps(
             payload,
             ensure_ascii=False,
             separators=(",", ":"),
         )
     )
-
-
 
 
 
