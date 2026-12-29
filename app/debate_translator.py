@@ -173,16 +173,24 @@ class TranslationScheduler:
         self.disabled_bots = set()
         self.active_batches = {}
         
+        
         self.batch_order = {
             make_batch_id(batch): index
             for index, batch in enumerate(batches)
         }
+
+        # Stable, human-readable batch labels for logging.
+        self.batch_labels = {
+            make_batch_id(batch): f"BATCH-{index + 1:03d}"
+            for index, batch in enumerate(batches)
+        }
         
 
+        
         for bot_id, owned in self.assignments.items():
             _log_scheduler(
                 f"{bot_id.upper()}: Initially assigned "
-                f"{len(owned)} free batches.", bot_id,
+                f"{len(owned)} batches.", bot_id,
             )
             for batch in owned:
                 _queue_bot_event(
@@ -192,6 +200,10 @@ class TranslationScheduler:
 
         self._refresh_state_locked()
 
+
+    def batch_label(self, batch):
+        return self.batch_labels[make_batch_id(batch)]
+    
     def _has_free_batches_locked(self):
         return any(self.assignments[bot] for bot in self.bot_ids)
 
@@ -336,13 +348,22 @@ class TranslationScheduler:
                 "BATCH_RELEASED",
             )
     
-        _log_scheduler(
-            f"{bot_id.upper()}: Disabled for this cycle. "
-            f"Failed batch released={released}. "
-            "Unstarted assigned batches remain available "
-            "for redistribution.",
-            bot_id,
-        )
+        
+        batch_label = self.batch_labels[batch_id]
+
+        if released:
+            message = (
+                f"{bot_id.upper()}: Disabled. "
+                f"Failed batch {batch_label} released."
+            )
+        else:
+            message = (
+                f"{bot_id.upper()}: Disabled. "
+                f"Failed batch {batch_label} remains active "
+                "with another bot."
+            )
+
+        _log_scheduler(message, bot_id)
     ##
     
     def _largest_source_locked(self, receiver_id):
@@ -378,12 +399,13 @@ class TranslationScheduler:
             receiver_id, "BATCH_DUPLICATE_ASSIGNED",
         )
 
-        batch_label = f"BATCH-{info['order_index'] + 1:02d}"
+        
+        batch_label = self.batch_labels[batch_id]
 
         _log_scheduler(
-            f"{receiver_id.upper()}: Received {batch_label} "
-            f"as a parallel attempt (original owner: "
-            f"{info['original_owner'].upper()}).",
+            f"{batch_label}, owned by "
+            f"{info['original_owner'].upper()}, is now shared "
+            f"with {receiver_id.upper()}.",
             receiver_id,
         )
         return info["batch"]
@@ -426,9 +448,10 @@ class TranslationScheduler:
                     self.assignments[receiver_id].extend(moved)
                     self.waiting.popleft()
                     self.waiting_set.remove(receiver_id)
+                    
                     _log_scheduler(
-                        f"{receiver_id.upper()}: Received {len(moved)} "
-                        f"free batches from {source_id.upper()}.",
+                        f"{len(moved)} batches transferred from "
+                        f"{source_id.upper()} to {receiver_id.upper()}.",
                         receiver_id,
                     )
                     self.condition.notify_all()
@@ -492,7 +515,9 @@ class TranslationScheduler:
 
 
 
-def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
+def _translate_one_batch(
+    job_id, batch, bot_id, glossary, storage_queue, batch_label
+):
     batch_id = make_batch_id(batch)
 
     _queue_bot_event(
@@ -573,7 +598,7 @@ def _translate_one_batch(job_id, batch, bot_id, glossary, storage_queue):
                 provider="translator",
                 value=0,
                 status_event=(
-                    f"MODEL_STATUS batch={batch_id} "
+                    f"MODEL_STATUS batch={batch_label} "
                     f"attempt={attempt} "
                     f"status={status}"
                 ),
@@ -722,12 +747,14 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
                 scheduler.finish_attempt(bot_id, batch)
                 return
 
+            
             save_item = _translate_one_batch(
                 job_id,
                 batch,
                 bot_id,
                 glossary,
                 storage_queue,
+                scheduler.batch_label(batch),
             )
 
             # Validate the returned result before marking the batch complete.
@@ -773,7 +800,7 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
 
             print(
                 f"[BATCH ERROR] bot={bot_id} "
-                f"batch={make_batch_id(batch)}"
+                f"batch={scheduler.batch_label(batch)}"
             )
             traceback.print_exc()
 
