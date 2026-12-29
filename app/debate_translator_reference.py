@@ -2154,45 +2154,25 @@ def _get_next_translation_batch(
     scheduler: dict,
     scheduler_lock: Lock,
     stop_event: Event,
+    consumer_id: str,
 ) -> Optional[list[dict]]:
     """
-    Get the next normal batch first.
-    If no normal batch remains, duplicate one active batch.
-    Each batch can be started at most twice per cycle.
+    Return the next pending batch only if this bot is enabled.
+    Active batches are never duplicated or assigned concurrently.
     """
 
     with scheduler_lock:
 
-        # Priority 1: batches that have not started yet.
-        if scheduler["pending_batches"]:
-            batch = scheduler["pending_batches"].pop(0)
+        if stop_event.is_set():
+            return None
 
-            batch_key = tuple(
-                item["part_id"] for item in batch
-            )
+        if consumer_id in scheduler["disabled_bots"]:
+            return None
 
-            scheduler["active_batches"][batch_key] = {
-                "batch": batch,
-                "attempts_started": 1,
-                "active_count": 1,
-            }
+        if not scheduler["pending_batches"]:
+            return None
 
-            return batch
-
-        # Priority 2: duplicate an active batch once.
-        for batch_key, entry in scheduler["active_batches"].items():
-
-            if (
-                entry["active_count"] > 0
-                and entry["attempts_started"] < 2
-            ):
-                entry["attempts_started"] += 1
-                entry["active_count"] += 1
-
-                return entry["batch"]
-
-        return None
-
+        return scheduler["pending_batches"].pop(0)
 
 
 
@@ -2205,13 +2185,11 @@ def _translate_worker(
     consumer_id: str,
 ) -> list[dict]:
     """
-    Process assigned batches.
+    Process batches sequentially.
 
-    Normal queued batches have priority.
-    When the queue is empty, a worker may duplicate
-    one still-active batch.
-
-    Each batch is started at most twice per cycle.
+    I_NEED_TO_RETRY permits exactly one retry on the same bot.
+    Any other unsuccessful result disables this bot for the cycle.
+    The failed batch is returned to the shared pending queue.
     """
 
     results = []
@@ -2220,18 +2198,15 @@ def _translate_worker(
 
     while batch is not None:
 
-        batch_key = tuple(
-            item["part_id"] for item in batch
-        )
+        with scheduler_lock:
+            if consumer_id in scheduler["disabled_bots"]:
+                break
+
         batch_id = make_batch_id(batch)
         is_initial_batch = not first_batch_started
+        first_batch_started = True
 
-
-        
-        # The initial batch was already registered
-        # in resume_translation_job().
-        # Register every subsequently acquired batch here.
-        if first_batch_started:
+        if not is_initial_batch:
             record_bot_event(
                 job_id, batch_id, consumer_id, "BATCH_ASSIGNED"
             )
@@ -2239,16 +2214,12 @@ def _translate_worker(
                 job_id, "BATCH_ASSIGNED", consumer_id, batch_id
             )
 
-        first_batch_started = True
-
-        # The worker has started processing this batch.
         record_bot_event(
             job_id, batch_id, consumer_id, "BATCH_RECEIVED"
         )
         record_job_event(
             job_id, "BATCH_RECEIVED", consumer_id, batch_id
         )
-
 
         if is_initial_batch and consumer_id == "bot1":
             log_model_usage(
@@ -2265,11 +2236,55 @@ def _translate_worker(
                 consumer_id=consumer_id,
             )
 
-            if result.get("status") == "JOB_INACTIVE":
+            status = result.get("status")
+
+            if status == "JOB_INACTIVE":
+                break
+
+            # Exactly one sequential retry, using the same bot/model.
+            if status == "I_NEED_TO_RETRY":
+                record_bot_event(
+                    job_id, batch_id, consumer_id, "BATCH_RETRY"
+                )
+                record_job_event(
+                    job_id, "BATCH_RETRY", consumer_id, batch_id
+                )
+
+                result = translate_batch(
+                    job_id=job_id,
+                    batch=batch,
+                    consumer_id=consumer_id,
+                )
+
+                status = result.get("status")
+
+            if status != "TRANSLATED_OK":
+                results.append(result)
+
+                record_bot_event(
+                    job_id, batch_id, consumer_id, "BATCH_FAILED"
+                )
+                record_job_event(
+                    job_id, "BATCH_FAILED", consumer_id, batch_id
+                )
+
+                # Disable this bot and release the failed batch.
+                with scheduler_lock:
+                    scheduler["disabled_bots"].add(consumer_id)
+                    scheduler["pending_batches"].insert(0, batch)
+
+                record_bot_event(
+                    job_id, batch_id, consumer_id, "BATCH_RELEASED"
+                )
+                record_job_event(
+                    job_id, "BATCH_RELEASED", consumer_id, batch_id
+                )
+
                 print(
-                    "[TRANSLATION BATCH] "
+                    "[TRANSLATION BOT DISABLED] "
                     f"worker={consumer_id} "
-                    "skipped: job is no longer active."
+                    f"status={status} "
+                    f"batch={batch_id}"
                 )
                 break
 
@@ -2284,6 +2299,7 @@ def _translate_worker(
             )
 
         except Exception as exc:
+
             record_bot_event(
                 job_id, batch_id, consumer_id, "BATCH_FAILED"
             )
@@ -2291,8 +2307,21 @@ def _translate_worker(
                 job_id, "BATCH_FAILED", consumer_id, batch_id
             )
 
+            # Any request/processing exception disables this bot
+            # for the remainder of the current cycle.
+            with scheduler_lock:
+                scheduler["disabled_bots"].add(consumer_id)
+                scheduler["pending_batches"].insert(0, batch)
+
+            record_bot_event(
+                job_id, batch_id, consumer_id, "BATCH_RELEASED"
+            )
+            record_job_event(
+                job_id, "BATCH_RELEASED", consumer_id, batch_id
+            )
+
             print(
-                "[TRANSLATION BATCH ERROR] "
+                "[TRANSLATION BOT DISABLED] "
                 f"worker={consumer_id}: {exc}"
             )
 
@@ -2300,32 +2329,18 @@ def _translate_worker(
                 "consumer_id": consumer_id,
                 "saved_count": 0,
                 "error": str(exc),
+                "status": "ERROR",
             })
 
-        finally:
-            # Release this attempt from the active registry.
-            with scheduler_lock:
+            break
 
-                entry = scheduler["active_batches"].get(
-                    batch_key
-                )
-
-                if entry is not None:
-                    entry["active_count"] -= 1
-
-                    if entry["active_count"] <= 0:
-                        del scheduler["active_batches"][
-                            batch_key
-                        ]
-
-        # Get another normal batch or duplicate an active one.
         batch = _get_next_translation_batch(
             scheduler,
             scheduler_lock,
             stop_event,
+            consumer_id,
         )
 
-    # This worker has no more batches to process.
     record_bot_event(
         job_id, "", consumer_id, "BOT_IDLE"
     )
@@ -2334,6 +2349,7 @@ def _translate_worker(
     )
 
     return results
+
 
 
 def _finalize_translation_job(job_id: str) -> dict:
