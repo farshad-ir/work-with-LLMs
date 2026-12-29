@@ -258,15 +258,19 @@ class TranslationScheduler:
             self.condition.notify_all()
 
     
+    
+
     def finish_attempt(self, bot_id, batch, successful=False):
         batch_id = make_batch_id(batch)
+        accepted = False
     
         with self.condition:
             info = self.active_batches.get(batch_id)
     
-            if info is not None:
-                if successful:
+            if info is not None and bot_id in info["active_attempts"]:
+                if successful and not info["completed"]:
                     info["completed"] = True
+                    accepted = True
     
                 info["active_attempts"].discard(bot_id)
     
@@ -275,6 +279,9 @@ class TranslationScheduler:
     
             self._refresh_state_locked()
             self.condition.notify_all()
+    
+        return accepted
+##
 
     
     
