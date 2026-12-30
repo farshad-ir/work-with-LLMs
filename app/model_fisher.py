@@ -12,6 +12,7 @@ from app.model_rotation import (
     select_next_model,
     record_request_result,
     add_model_to_fisher_pool,
+    get_fisher_pool_size,
 )
 from app.ultra_models import (
     ULTRA_INTERFACE,
@@ -247,6 +248,11 @@ def translate_fisher_segment(
     )
 
     while True:
+        # Wait while the Fisher pool is full.
+        if get_fisher_pool_size() >= 3:
+            time.sleep(2)
+            continue
+    
         model = select_next_model(FISHER_CONSUMER_ID)
 
         if model is None:
