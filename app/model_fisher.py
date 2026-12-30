@@ -247,6 +247,8 @@ def translate_fisher_segment(
         "Hi! Could you help me translate something?"
     )
 
+    segment_saved = False
+    
     while True:
         # Wait while the Fisher pool is full.
         if get_fisher_pool_size() >= 3:
@@ -322,23 +324,28 @@ def translate_fisher_segment(
                     f"Could not add model to Fisher pool: {model_key}"
                 )
 
-            storage_queue.put({
-                "type": "save",
-                "batch_id": batch_id,
-                "batch_label": batch_label,
-                "bot_id": FISHER_CONSUMER_ID,
-                "model_key": model_key,
-                "translations": [
-                    (part_id, translated_text)
-                ],
-            })
-
+            
+            if not segment_saved:
+                storage_queue.put({
+                    "type": "save",
+                    "batch_id": batch_id,
+                    "batch_label": batch_label,
+                    "bot_id": FISHER_CONSUMER_ID,
+                    "model_key": model_key,
+                    "translations": [
+                        (part_id, translated_text)
+                    ],
+                })
+            
+                segment_saved = True
+            
             print(
-                "[FISHER] Translation accepted "
-                f"part={part_id} model={model_key}"
+                "[FISHER] Model accepted into pool "
+                f"part={part_id} model={model_key} "
+                f"pool_size={get_fisher_pool_size()}"
             )
-
-            return True
+            
+            continue
 
         except Exception as exc:
 
