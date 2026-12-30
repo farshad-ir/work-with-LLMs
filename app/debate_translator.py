@@ -270,11 +270,21 @@ class TranslationScheduler:
                 f"Unknown scheduler state: {self.state}"
             )
 
+    
     def start_original(self, bot_id, batch):
         batch_id = make_batch_id(batch)
+    
         with self.condition:
+            if bot_id in self.disabled_bots:
+                raise RuntimeError(
+                    f"{bot_id}: cannot start a batch because the bot is disabled."
+                )
+    
             if batch_id in self.active_batches:
-                raise RuntimeError(f"Batch already active: {batch_id}")
+                raise RuntimeError(
+                    f"Batch already active: {batch_id}"
+                )
+    
             self.active_batches[batch_id] = {
                 "completed": False,
                 "batch": batch,
@@ -283,10 +293,10 @@ class TranslationScheduler:
                 "active_attempts": {bot_id},
                 "order_index": self.batch_order[batch_id],
             }
-            
-            self.condition.notify_all()
-
     
+            self.condition.notify_all()
+    
+        
     
 
     def finish_attempt(self, bot_id, batch, successful=False):
