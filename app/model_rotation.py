@@ -128,6 +128,18 @@ def _save_state(state: dict[str, Any]) -> None:
     _write_json(ROTATION_STATE_PATH, state)
 
 @_rotation_locked
+def get_fisher_pool_size() -> int:
+    """Return the current Fisher pool size safely."""
+
+    state = _load_state()
+    pool = state.get("fisher_pool", [])
+
+    if not isinstance(pool, list):
+        return 0
+
+    return len(pool)
+    
+@_rotation_locked
 def add_model_to_fisher_pool(
     model_key: str,
     consumer_id: str = "fisher",
