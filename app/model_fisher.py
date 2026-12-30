@@ -11,6 +11,7 @@ from app.config import get_env_value, load_config
 from app.model_rotation import (
     select_next_model,
     record_request_result,
+    add_model_to_fisher_pool,
 )
 from app.ultra_models import (
     ULTRA_INTERFACE,
@@ -37,7 +38,7 @@ def _normalize_provider(name: str) -> str:
     return aliases.get(name, name)
 
 
-def _get_model_connection(model: dict) -> tuple[str, str, str]:
+def _get_model_connection(model: dict) -> tuple[str, str, str, str]:
     model_key = str(model.get("key", ""))
     interface, separator, model_id = model_key.partition(":")
 
@@ -272,7 +273,15 @@ def translate_fisher_segment(
                 output_chars=len(answer),
                 success=True,
             )
-
+            
+            if not add_model_to_fisher_pool(
+                model_key=model_key,
+                consumer_id=FISHER_CONSUMER_ID,
+            ):
+                raise RuntimeError(
+                    f"Could not add validated model to Fisher pool: {model_key}"
+                )
+            
             storage_queue.put({
                 "type": "save",
                 "batch_id": batch_id,
