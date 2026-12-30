@@ -1,4 +1,4 @@
-
+import re
 import os
 from pathlib import Path
 from threading import Lock
@@ -11,6 +11,7 @@ _SHORT_LOG_LOCK = Lock()
 def _get_gateway_log_path() -> Path:
     log_dir = Path(__file__).resolve().parent.parent / "logs"
     return log_dir / "gateway.log"
+
 
 
 def log_model_usage(
@@ -30,41 +31,78 @@ def log_model_usage(
 
     log_path = _get_gateway_log_path()
 
-    fields = [
-        value if status_event is None else status_event,
-        consumer,
-        provider,
-        model,
-    ]
+    first = value
+    second = consumer
+    third = provider
+    fourth = model
 
-    fields = [
-        str(item).replace(",", "_").replace("\n", " ")
-        for item in fields
-    ]
+    if status_event is not None:
 
-    value = fields[0]
+        saved_match = re.search(
+            r"BATCH_SAVED\s+batch=BATCH-(\d+)",
+            status_event,
+        )
 
-    if status_event is None:
+        not_saved_match = re.search(
+            r"BATCH_NOT_SAVED\s+batch=BATCH-(\d+)",
+            status_event,
+        )
 
-        if value == "provider_connection_error":
-            value = "(WebErr)"
-        elif value.isdigit():
-            if len(value) == 3 and value[0] in ("4", "5"):
-                value = f"({value})"
+        status_match = re.search(
+            r"MODEL_STATUS\s+batch=BATCH-(\d+)"
+            r".*?status=([A-Z_]+)",
+            status_event,
+        )
+
+        if saved_match:
+            first = "SAVED"
+            second = f"B-{saved_match.group(1)}"
+            third = consumer
+
+        elif not_saved_match:
+            first = "NOT-SAVED"
+            second = f"B-{not_saved_match.group(1)}"
+            third = consumer
+
+        elif status_match:
+            batch_number = status_match.group(1)
+            translation_status = status_match.group(2)
+
+            first = (
+                "RET-OK"
+                if translation_status == "TRANSLATED_OK"
+                else f"RET-{translation_status}"
+            )
+            second = f"B-{batch_number}"
+            third = consumer
+
+    else:
+        first = str(value)
+
+        if first == "provider_connection_error":
+            first = "(WebErr)"
+
+        elif first.isdigit():
+            if len(first) == 3 and first[0] in ("4", "5"):
+                first = f"({first})"
             else:
-                value = f"{int(value):,}"
-        elif value in ("TiOut", "WebErr"):
-            value = f"({value})"
-        elif value.startswith("(") and value.endswith(")"):
-            pass
-        elif value:
-            value = f"({value[:8]})"
+                first = f"{int(first):,}"
 
+        elif first in ("TiOut", "WebErr"):
+            first = f"({first})"
+
+        elif first.startswith("(") and first.endswith(")"):
+            pass
+
+        elif first:
+            first = f"({first[:8]})"
+
+    # Fixed-width columns: 10 / 10 / 15 / remaining
     new_line = (
-        f"{value:<10} "
-        f"{fields[1]:<10} "
-        f"{fields[2]:<15} "
-        f"{fields[3]}"
+        f"{str(first)[:10]:<10} "
+        f"{str(second)[:10]:<10} "
+        f"{str(third)[:15]:<15} "
+        f"{fourth}"
     )
 
     try:
@@ -82,6 +120,7 @@ def log_model_usage(
 
     except OSError:
         pass
+
 
 
 def trim_gateway_log(max_lines: int = 40) -> None:
