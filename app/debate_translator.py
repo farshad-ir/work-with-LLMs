@@ -655,7 +655,14 @@ def _translate_one_batch(
             raise RuntimeError(
                 f"{bot_id}: empty or invalid MT5 answer."
             )
-
+            
+        if bot_id == "bot1":
+            print(
+                "[BOT1 RESPONSE DEBUG] "
+                f"length={len(answer)} "
+                f"first_500={answer[:500]!r} "
+                f"last_300={answer[-300:]!r}"
+            )
 
         ## status_match = status_matches[0]
         
