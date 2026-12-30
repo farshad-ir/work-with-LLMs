@@ -656,10 +656,13 @@ def _translate_one_batch(
                 f"{bot_id}: empty or invalid MT5 answer."
             )
             
+        
         if bot_id == "bot1":
             print(
                 "[BOT1 RESPONSE DEBUG] "
                 f"length={len(answer)} "
+                f"finish_reason={response.get('finish_reason')!r} "
+                f"usage={response.get('usage')!r} "
                 f"first_500={answer[:500]!r} "
                 f"last_300={answer[-300:]!r}"
             )
