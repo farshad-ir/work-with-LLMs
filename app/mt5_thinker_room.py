@@ -156,6 +156,44 @@ def _gateway_log(message: str) -> None:
     if GATEWAY_LOG_ENABLED:
         print(message)
 
+_BOT1_DEBUG_LOCK = threading.Lock()
+
+
+def _save_bot1_debug(direction: str, content: str) -> None:
+    try:
+        debug_dir = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "tests",
+            "log",
+        )
+        os.makedirs(debug_dir, exist_ok=True)
+
+        filename = (
+            "BOT1_input.txt"
+            if direction == "INPUT"
+            else "BOT1_output.txt"
+        )
+
+        filepath = os.path.join(debug_dir, filename)
+
+        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        with _BOT1_DEBUG_LOCK:
+            with open(filepath, "w", encoding="utf-8") as file:
+                file.write(
+                    f"\n\n{'=' * 80}\n"
+                    f"{direction} | {timestamp}\n"
+                    f"{'=' * 80}\n"
+                )
+                file.write(content)
+                file.write("\n")
+
+    except Exception as exc:
+        _gateway_log(
+            f"[BOT1 DEBUG] Could not save {direction}: {exc}"
+        )
+
+
 def _normalize_provider_name(name: str) -> str:
     name = str(name).strip().lower()
 
@@ -436,7 +474,16 @@ def consult_mt5(
                 "stream": False,
             }
 
-
+            if consumer_id == "bot1":
+                _save_bot1_debug(
+                    "INPUT",
+                    json.dumps(
+                        request_body,
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                )
+                
             response = httpx.post(
                 f"{base_url}/chat/completions",
                 json=request_body,
@@ -480,6 +527,21 @@ def consult_mt5(
                     "Provider response content is not text."
                 )
 
+            if consumer_id == "bot1":
+                _save_bot1_debug(
+                    "OUTPUT",
+                    json.dumps(
+                        {
+                            "model": model_key,
+                            "finish_reason": choices[0].get("finish_reason"),
+                            "usage": provider_payload.get("usage"),
+                            "answer": answer,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                )
+            
             output_chars = len(answer)
 
             finish_reason = choices[0].get("finish_reason")
