@@ -971,6 +971,9 @@ def _translation_child_entry(job_id, connection):
         pending = get_pending_translation_segments(job_id)
         before_count = len(pending)
         total_errors = 0
+        
+        # Reserve one real, untranslated segment exclusively for Fisher.
+        fisher_segment = pending.pop(0) if pending else None
 
         if pending:
             batches = partition_segments(pending)
