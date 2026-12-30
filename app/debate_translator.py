@@ -29,11 +29,17 @@ ACTIVE_BATCHES_ONLY = "ACTIVE_BATCHES_ONLY"
 DRAINED = "DRAINED"
 
 
+
 def _log_scheduler(message, bot_id="scheduler"):
     try:
+        model_name = FIXED_BOT_MODELS.get(bot_id, bot_id)
+
         log_model_usage(
-            consumer="scheduler", model=bot_id,
-            provider="scheduler", value=0, status_event=message,
+            consumer="scheduler",
+            model=model_name,
+            provider="scheduler",
+            value=0,
+            status_event=message,
         )
     except Exception:
         traceback.print_exc()
