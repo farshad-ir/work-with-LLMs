@@ -136,11 +136,13 @@ def _extract_translation(
     return translation.strip()
 
 
+
 def _send_request(
     model_id: str,
     base_url: str,
     api_key: str,
     prompt: str,
+    timeout_seconds: float = 180.0,
 ) -> str:
 
     response = httpx.post(
@@ -160,7 +162,10 @@ def _send_request(
             "Content-Type": "application/json",
             "Accept": "application/json",
         },
-        timeout=httpx.Timeout(180.0, connect=15.0),
+        timeout=httpx.Timeout(
+            timeout_seconds,
+            connect=min(15.0, timeout_seconds),
+        ),
     )
 
     if response.status_code >= 400:
@@ -214,6 +219,7 @@ def _record_result(
     )
 
 
+
 def translate_fisher_segment(
     segment: dict,
     glossary: dict | None,
@@ -235,7 +241,10 @@ def translate_fisher_segment(
     )
 
     input_chars = len(prompt)
-    timeout_failures = 0
+
+    speed_test_prompt = (
+        "Hi! Could you help me translate something?"
+    )
 
     while True:
         model = select_next_model(FISHER_CONSUMER_ID)
@@ -254,6 +263,32 @@ def translate_fisher_segment(
                 api_key,
             ) = _get_model_connection(model)
 
+            # Phase 1: Test response speed.
+            started_at = time.monotonic()
+
+            speed_answer = _send_request(
+                model_id=model_id,
+                base_url=base_url,
+                api_key=api_key,
+                prompt=speed_test_prompt,
+                timeout_seconds=20.0,
+            )
+
+            response_time = time.monotonic() - started_at
+
+            if response_time >= 20.0:
+                raise TimeoutError(
+                    f"Speed test exceeded 20 seconds: "
+                    f"{response_time:.2f}s"
+                )
+
+            print(
+                "[FISHER] Fast response accepted "
+                f"model={model_key} "
+                f"time={response_time:.2f}s"
+            )
+
+            # Phase 2: Send the real translation.
             answer = _send_request(
                 model_id=model_id,
                 base_url=base_url,
@@ -261,7 +296,6 @@ def translate_fisher_segment(
                 prompt=prompt,
             )
 
-            # Validate the complete translation before recording success.
             translated_text = _extract_translation(
                 answer,
                 expected_part_id=part_id,
@@ -273,15 +307,15 @@ def translate_fisher_segment(
                 output_chars=len(answer),
                 success=True,
             )
-            
+
             if not add_model_to_fisher_pool(
                 model_key=model_key,
                 consumer_id=FISHER_CONSUMER_ID,
             ):
                 raise RuntimeError(
-                    f"Could not add validated model to Fisher pool: {model_key}"
+                    f"Could not add model to Fisher pool: {model_key}"
                 )
-            
+
             storage_queue.put({
                 "type": "save",
                 "batch_id": batch_id,
@@ -300,35 +334,16 @@ def translate_fisher_segment(
 
             return True
 
-        except httpx.TimeoutException as exc:
-            timeout_failures += 1
-
-            print(
-                "[FISHER] Timeout "
-                f"model={model_key} "
-                f"attempt={timeout_failures}"
-            )
-
-            if timeout_failures < FISHER_MAX_TIMEOUT_RETRIES:
-                time.sleep(2)
-                continue
-
-            _record_result(
-                model_key=model_key,
-                input_chars=input_chars,
-                success=False,
-                error_type="TiOut",
-                error_message=str(exc)[:500],
-                ends_model_test=True,
-            )
-
-            timeout_failures = 0
-
         except Exception as exc:
+
             error_type = (
-                "Format"
-                if isinstance(exc, (ValueError, json.JSONDecodeError))
-                else "Other"
+                "Slow"
+                if isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                else (
+                    "Format"
+                    if isinstance(exc, ValueError)
+                    else "Other"
+                )
             )
 
             print(
@@ -345,7 +360,6 @@ def translate_fisher_segment(
                 error_message=str(exc)[:500],
                 ends_model_test=True,
             )
-
 
 def start_fisher_service(
     segment: dict,
