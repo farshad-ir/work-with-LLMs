@@ -108,6 +108,9 @@ def _load_state() -> dict[str, Any]:
     state.setdefault("confirmed_model_by_consumer", {})
     state.setdefault("confirmed_model_index_by_consumer", {})
 
+    state.setdefault("fisher_pool", [])
+
+    
     state.setdefault("next_provider_index", 0)
     state.setdefault("finished", False)
     state.setdefault(
@@ -124,6 +127,109 @@ def _load_state() -> dict[str, Any]:
 def _save_state(state: dict[str, Any]) -> None:
     _write_json(ROTATION_STATE_PATH, state)
 
+@_rotation_locked
+def add_model_to_fisher_pool(
+    model_key: str,
+    consumer_id: str = "fisher",
+) -> bool:
+    """Atomically release a validated Fisher model into the pool."""
+
+    catalog = _load_catalog()
+    state = _load_state()
+
+    pool = state.setdefault("fisher_pool", [])
+
+    if not isinstance(pool, list):
+        pool = []
+        state["fisher_pool"] = pool
+
+    if model_key in pool:
+        return True
+
+    if len(pool) >= 3:
+        return False
+
+    if state["current_model_by_consumer"].get(consumer_id) != model_key:
+        return False
+
+    model = _find_model(catalog, model_key)
+
+    if model is None:
+        return False
+
+    _initialize_model_fields(model)
+
+    if model.get("test_status") not in {
+        "in_progress",
+        "confirmed_in_progress",
+    }:
+        return False
+
+    model["test_status"] = "fisher_pool"
+    model["failure_at"] = None
+
+    pool.append(model_key)
+    state["current_model_by_consumer"][consumer_id] = None
+
+    _save_catalog(catalog)
+    _save_state(state)
+
+    return True
+
+
+@_rotation_locked
+def transfer_fisher_model_to_bot(
+    bot_id: str,
+) -> dict[str, Any] | None:
+    """Atomically transfer one pooled model to a destination bot."""
+
+    if not str(bot_id).startswith("bot"):
+        raise ValueError("Invalid destination bot ID.")
+
+    catalog = _load_catalog()
+    state = _load_state()
+
+    pool = state.setdefault("fisher_pool", [])
+
+    if not isinstance(pool, list) or not pool:
+        return None
+
+    if len(pool) > 3:
+        raise RuntimeError("Fisher pool exceeds its maximum capacity.")
+
+    current_models = state["current_model_by_consumer"]
+
+    if current_models.get(bot_id):
+        return None
+
+    model_key = pool[0]
+    model = _find_model(catalog, model_key)
+
+    if model is None:
+        raise RuntimeError(
+            f"Fisher pool model not found: {model_key}"
+        )
+
+    _initialize_model_fields(model)
+
+    if model.get("test_status") != "fisher_pool":
+        raise RuntimeError(
+            f"Invalid Fisher pool status: {model_key}"
+        )
+
+    pool.pop(0)
+
+    model["test_status"] = "in_progress"
+    model["last_tested_at"] = _now()
+    model["failure_at"] = None
+
+    current_models[bot_id] = model_key
+    state["finished"] = False
+
+    _save_catalog(catalog)
+    _save_state(state)
+
+    return model
     
 def _get_dynamic_provider_order() -> list[str]:
     """Return the ordered list of enabled providers from config.json.
