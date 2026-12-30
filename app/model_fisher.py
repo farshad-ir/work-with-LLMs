@@ -262,7 +262,7 @@ def translate_fisher_segment(
             continue
 
         model_key = str(model["key"])
-
+        model_added_to_pool = False
         try:
             (
                 _,
@@ -324,6 +324,8 @@ def translate_fisher_segment(
                     f"Could not add model to Fisher pool: {model_key}"
                 )
 
+            model_added_to_pool = True
+
             
             if not segment_saved:
                 storage_queue.put({
@@ -348,7 +350,13 @@ def translate_fisher_segment(
             continue
 
         except Exception as exc:
-
+            if model_added_to_pool:
+                print(
+                    "[FISHER] Model is already in pool; "
+                    "post-pool error will not mark it as failed. "
+                    f"model={model_key} error={exc}"
+                )
+                continue
             error_type = (
                 "Slow"
                 if isinstance(exc, (httpx.TimeoutException, TimeoutError))
