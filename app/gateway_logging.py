@@ -14,6 +14,8 @@ def _get_gateway_log_path() -> Path:
 
 
 
+
+
 def log_model_usage(
     consumer: str,
     model: str,
@@ -54,7 +56,38 @@ def log_model_usage(
             status_event,
         )
 
-        if saved_match:
+        transfer_match = re.search(
+            r"(\d+)\s+batches transferred from "
+            r"BOT(\d+)\s+to\s+BOT(\d+)",
+            status_event,
+            re.IGNORECASE,
+        )
+
+        share_match = re.search(
+            r"BATCH-(\d+),\s*owned by BOT(\d+), "
+            r"is now shared with BOT(\d+)",
+            status_event,
+            re.IGNORECASE,
+        )
+
+        if transfer_match:
+            count = transfer_match.group(1)
+            source = transfer_match.group(2)
+            destination = transfer_match.group(3)
+
+            first = f"T-bot{source}"
+            second = count
+            third = f"bot{destination}"
+
+        elif share_match:
+            batch_number = share_match.group(1)
+            destination = share_match.group(3)
+
+            first = "SHARE"
+            second = f"B-{batch_number}"
+            third = f"bot{destination}"
+
+        elif saved_match:
             first = "SAVED"
             second = f"B-{saved_match.group(1)}"
             third = consumer
@@ -75,6 +108,9 @@ def log_model_usage(
             )
             second = f"B-{batch_number}"
             third = consumer
+
+        else:
+            first = str(status_event)[:10]
 
     else:
         first = str(value)
@@ -97,7 +133,6 @@ def log_model_usage(
         elif first:
             first = f"({first[:8]})"
 
-    # Fixed-width columns: 10 / 10 / 15 / remaining
     new_line = (
         f"{str(first)[:10]:<10} "
         f"{str(second)[:10]:<10} "
