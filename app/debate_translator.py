@@ -61,33 +61,42 @@ def _storage_worker(job_id, storage_queue, error_state):
         try:
             if item is None:
                 return
+
             kind = item["type"]
+
             if kind == "event":
                 record_job_event(
                     item["job_id"], item["event"],
                     item["bot_id"], item["batch_id"],
                 )
+
             elif kind == "bot_event":
                 record_bot_event(
                     item["job_id"], item["batch_id"],
                     item["bot_id"], item["event"],
                 )
-            
+
             elif kind == "save":
                 saved = 0
                 rejected = 0
+
                 for part_id, translated_text in item["translations"]:
                     if save_translated_segment(
-                        job_id=job_id, part_id=part_id,
+                        job_id=job_id,
+                        part_id=part_id,
                         translated_text=translated_text,
                         model_key=item["model_key"],
                     ):
                         saved += 1
                     else:
                         rejected += 1
-            
-                # LOG EVERY SAVE RESULT to model usage logger
+
+                # Internal ID for database events
                 batch_id = item["batch_id"]
+
+                # Display label for logs
+                batch_label = item.get("batch_label", batch_id)
+
                 if saved:
                     try:
                         log_model_usage(
@@ -95,10 +104,13 @@ def _storage_worker(job_id, storage_queue, error_state):
                             model=item["model_key"],
                             provider="db_saver",
                             value=saved,
-                            status_event=f"BATCH_SAVED batch={batch_id}",
+                            status_event=(
+                                f"BATCH_SAVED batch={batch_label}"
+                            ),
                         )
                     except Exception:
                         traceback.print_exc()
+
                 if rejected:
                     try:
                         log_model_usage(
@@ -106,16 +118,20 @@ def _storage_worker(job_id, storage_queue, error_state):
                             model=item["model_key"],
                             provider="db_saver",
                             value=0,
-                            status_event=f"BATCH_NOT_SAVED batch={batch_id} not_saved={rejected}",
+                            status_event=(
+                                f"BATCH_NOT_SAVED batch={batch_label} "
+                                f"not_saved={rejected}"
+                            ),
                         )
                     except Exception:
                         traceback.print_exc()
-            
+
                 if saved:
                     _queue_storage_events = (
                         ("bot", "BATCH_SAVED"),
                         ("job", "BATCH_SAVED"),
                     )
+
                     for target, event in _queue_storage_events:
                         if target == "bot":
                             record_bot_event(
@@ -124,17 +140,18 @@ def _storage_worker(job_id, storage_queue, error_state):
                             )
                         else:
                             record_job_event(
-                                job_id, event, item["bot_id"],
-                                batch_id,
-                            ) 
-        
-        
+                                job_id, event,
+                                item["bot_id"], batch_id,
+                            )
+
         except Exception:
             _increment_error(error_state)
             print("[STORAGE WORKER ERROR]")
             traceback.print_exc()
+
         finally:
             storage_queue.task_done()
+
 
 
 
@@ -297,9 +314,13 @@ class TranslationScheduler:
 
     
     
+    
+
     def disable_and_release(self, bot_id, batch):
         batch_id = make_batch_id(batch)
         released = False
+        completed = False
+        remains_active = False
     
         with self.condition:
             self.disabled_bots.add(bot_id)
@@ -316,6 +337,8 @@ class TranslationScheduler:
                     if not completed:
                         self.assignments[bot_id].insert(0, batch)
                         released = True
+                else:
+                    remains_active = True
     
             else:
                 self.assignments[bot_id].insert(0, batch)
@@ -348,22 +371,31 @@ class TranslationScheduler:
                 "BATCH_RELEASED",
             )
     
-        
         batch_label = self.batch_labels[batch_id]
-
+    
         if released:
             message = (
                 f"{bot_id.upper()}: Disabled. "
                 f"Failed batch {batch_label} released."
             )
+        elif remains_active:
+            message = (
+                f"{bot_id.upper()}: Disabled. "
+                f"Batch {batch_label} remains active with another bot."
+            )
+        elif completed:
+            message = (
+                f"{bot_id.upper()}: Disabled. "
+                f"Batch {batch_label} was already completed."
+            )
         else:
             message = (
                 f"{bot_id.upper()}: Disabled. "
-                f"Failed batch {batch_label} remains active "
-                "with another bot."
+                f"Batch {batch_label} was not released."
             )
-
+    
         _log_scheduler(message, bot_id)
+   
     ##
     
     def _largest_source_locked(self, receiver_id):
@@ -410,23 +442,37 @@ class TranslationScheduler:
         )
         return info["batch"]
     
-    
+    ##
     def _dispatch_locked(self):
         while self.waiting:
             self._refresh_state_locked()
             receiver_id = self.waiting[0]
-
+    
+            # Remove bots that must not receive more work.
+            if (
+                receiver_id in self.disabled_bots
+                or receiver_id in self.finished
+            ):
+                self.waiting.popleft()
+                self.waiting_set.discard(receiver_id)
+                self.condition.notify_all()
+                continue
+    
             if self.state == DRAINED:
                 while self.waiting:
                     bot_id = self.waiting.popleft()
                     self.waiting_set.discard(bot_id)
+    
+                    if bot_id in self.disabled_bots:
+                        continue
+    
                     self.finished.add(bot_id)
-            
+    
                     _log_scheduler(
                         f"{bot_id.upper()}: No work available.",
                         bot_id,
                     )
-            
+    
                     _queue_bot_event(
                         self.storage_queue,
                         self.job_id,
@@ -434,63 +480,81 @@ class TranslationScheduler:
                         bot_id,
                         "BOT_FINISHED",
                     )
-            
+    
                 self.condition.notify_all()
                 return
-
+    
             if self.state == FREE_BATCHES_AVAILABLE:
                 source_id = self._largest_source_locked(receiver_id)
+    
                 if source_id is not None:
                     source = self.assignments[source_id]
                     take_count = (len(source) + 1) // 2
                     moved = source[:take_count]
                     del source[:take_count]
+    
                     self.assignments[receiver_id].extend(moved)
+    
                     self.waiting.popleft()
-                    self.waiting_set.remove(receiver_id)
-                    
+                    self.waiting_set.discard(receiver_id)
+    
                     _log_scheduler(
                         f"{len(moved)} batches transferred from "
                         f"{source_id.upper()} to {receiver_id.upper()}.",
                         receiver_id,
                     )
+    
                     self.condition.notify_all()
                     continue
+    
                 self.state = ACTIVE_BATCHES_ONLY
                 continue
-
-            
+    
             if self.state == ACTIVE_BATCHES_ONLY:
                 duplicate = self._next_duplicate_locked(receiver_id)
+    
                 if duplicate is not None:
                     self.waiting.popleft()
-                    self.waiting_set.remove(receiver_id)
+                    self.waiting_set.discard(receiver_id)
                     self.condition.notify_all()
                     continue
-                # No eligible active batch. Wait for running attempts,
-                # or finish all idle bots when the cycle has drained.
-                
+    
+                # No eligible active batch.
                 if not self._has_active_attempts_locked():
-                
                     while self.waiting:
                         bot_id = self.waiting.popleft()
                         self.waiting_set.discard(bot_id)
+    
+                        if bot_id in self.disabled_bots:
+                            continue
+    
                         self.finished.add(bot_id)
+    
                         _log_scheduler(
                             f"{bot_id.upper()}: No work available.",
                             bot_id,
                         )
+    
                         _queue_bot_event(
-                            self.storage_queue, self.job_id,
-                            "", bot_id, "BOT_FINISHED",
+                            self.storage_queue,
+                            self.job_id,
+                            "",
+                            bot_id,
+                            "BOT_FINISHED",
                         )
+    
                     self.condition.notify_all()
+    
                 return
+
+    
+
 
     def request_work(self, bot_id):
         with self.condition:
             if bot_id in self.disabled_bots:
                 return False
+    
             if bot_id not in self.waiting_set and bot_id not in self.finished:
                 self.waiting.append(bot_id)
                 self.waiting_set.add(bot_id)
@@ -498,19 +562,22 @@ class TranslationScheduler:
                     self.storage_queue, self.job_id,
                     "", bot_id, "BOT_IDLE",
                 )
-
+    
             while True:
+                if bot_id in self.disabled_bots:
+                    return False
+    
                 self._dispatch_locked()
-
+    
                 if bot_id in self.duplicate_delivery:
                     return self.duplicate_delivery.pop(bot_id)
-
+    
                 if self.assignments[bot_id]:
-                    return None  # caller returns to its own free queue
-
+                    return None
+    
                 if bot_id in self.finished:
                     return False
-
+    
                 self.condition.wait()
 
 
@@ -587,29 +654,32 @@ def _translate_one_batch(
             answer,
         ))
         
-        if status_matches:
-            status = status_matches[-1].group(1)
         
-            log_model_usage(
-                consumer=bot_id,
-                model=response.get(
-                    "model_key", FIXED_BOT_MODELS[bot_id]
-                ),
-                provider="translator",
-                value=0,
-                status_event=(
-                    f"MODEL_STATUS batch={batch_label} "
-                    f"attempt={attempt} "
-                    f"status={status}"
-                ),
+        if not status_matches:
+            raise RuntimeError(
+                f"{bot_id}: missing TRANSLATION_STATUS."
             )
-        
-            if status not in valid_statuses:
-                raise RuntimeError(
-                    f"{bot_id}: invalid translation status: {status}"
-                )
-        else:
-            status = "TRANSLATED_OK"
+
+        status = status_matches[-1].group(1)
+
+        log_model_usage(
+            consumer=bot_id,
+            model=response.get(
+                "model_key", FIXED_BOT_MODELS[bot_id]
+            ),
+            provider="translator",
+            value=0,
+            status_event=(
+                f"MODEL_STATUS batch={batch_label} "
+                f"attempt={attempt} "
+                f"status={status}"
+            ),
+        )
+
+        if status not in valid_statuses:
+            raise RuntimeError(
+                f"{bot_id}: invalid translation status: {status}"
+            )
         
         if status == "I_NEED_TO_RETRY":
             if attempt == 1:
@@ -707,6 +777,7 @@ def _translate_one_batch(
         return {
             "type": "save",
             "batch_id": batch_id,
+            "batch_label": batch_label,
             "bot_id": bot_id,
             "model_key": response.get("model_key", "unknown"),
             "translations": translations,
