@@ -14,10 +14,17 @@ from app.gateway_logging import (
     log_gateway_event,
 )
 
-from app.model_fisher import start_fisher_service
+from app.model_fisher import (
+    _get_model_connection,
+    _send_request,
+)
 
 from app.model_rotation import (
     get_fisher_pool_size,
+    select_next_model,
+    record_request_result,
+    add_model_to_fisher_pool,
+    transfer_fisher_model_to_bot,
     _ROTATION_LOCK,
     _load_catalog,
     _load_state,
@@ -350,14 +357,15 @@ def _format_transferred_batch_ranges(moved, batch_labels):
 class TranslationScheduler:
     """One locked state machine and FIFO service queue for all idle bots."""
 
-    
     def __init__(self, job_id, batches, bot_ids, storage_queue):
         self.job_id = job_id
         self.bot_ids = list(bot_ids)
         self.storage_queue = storage_queue
         self.condition = threading.Condition()
         self.state = INITIAL_DISTRIBUTION
-        self.assignments = _initial_batch_assignment(batches, self.bot_ids)
+        self.assignments = _initial_batch_assignment(
+            batches, self.bot_ids
+        )
         self.waiting = deque()
         self.waiting_set = set()
         self.duplicate_delivery = {}
@@ -370,17 +378,18 @@ class TranslationScheduler:
             for index, batch in enumerate(batches)
         }
 
-        # Stable, human-readable batch labels for logging.
         self.batch_labels = {
             make_batch_id(batch): f"BATCH-{index + 1:03d}"
             for index, batch in enumerate(batches)
         }
 
-        for bot_id, owned in self.assignments.items():
+        for consumer_id, owned in self.assignments.items():
             _log_scheduler(
                 event=f"INIT-{len(owned)}",
-                bot_id=bot_id,
-                model=FIXED_BOT_MODELS[bot_id],
+                bot_id=consumer_id,
+                model=FIXED_BOT_MODELS.get(
+                    consumer_id, "Fisher"
+                ),
             )
 
             for batch in owned:
@@ -388,7 +397,7 @@ class TranslationScheduler:
                     storage_queue,
                     job_id,
                     make_batch_id(batch),
-                    bot_id,
+                    consumer_id,
                     "BATCH_ASSIGNED",
                 )
 
