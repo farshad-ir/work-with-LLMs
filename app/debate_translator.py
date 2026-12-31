@@ -818,11 +818,12 @@ class TranslationScheduler:
     
 
 
-    def request_work(self, bot_id):
+    
+    def request_work(self, bot_id, wait_timeout=None):
         with self.condition:
             if bot_id in self.disabled_bots:
                 return False
-    
+
             if bot_id not in self.waiting_set and bot_id not in self.finished:
                 self.waiting.append(bot_id)
                 self.waiting_set.add(bot_id)
@@ -830,23 +831,37 @@ class TranslationScheduler:
                     self.storage_queue, self.job_id,
                     "", bot_id, "BOT_IDLE",
                 )
-    
+
             while True:
                 if bot_id in self.disabled_bots:
                     return False
-    
+
                 self._dispatch_locked()
-    
+
                 if bot_id in self.duplicate_delivery:
                     return self.duplicate_delivery.pop(bot_id)
-    
+
                 if self.assignments[bot_id]:
                     return None
-    
+
                 if bot_id in self.finished:
                     return False
-    
-                self.condition.wait()
+
+                notified = self.condition.wait(
+                    timeout=wait_timeout
+                )
+
+                if wait_timeout is not None and not notified:
+                    if bot_id in self.waiting_set:
+                        self.waiting_set.discard(bot_id)
+                        try:
+                            self.waiting.remove(bot_id)
+                        except ValueError:
+                            pass
+                    return None
+
+
+
 
 
 def _translate_one_batch(
@@ -885,11 +900,7 @@ def _translate_one_batch(
             "MT5_REQUEST_STARTED",
         )
 
-        
-        
-        response = response_override
-
-        if response is None:
+        if response_override is None:
             response = consult_mt5(
                 inquiry={
                     "question": prompt,
@@ -898,7 +909,10 @@ def _translate_one_batch(
                 consumer_id=bot_id,
                 model_key=current_models[bot_id],
             )
-
+        elif callable(response_override):
+            response = response_override()
+        else:
+            response = response_override
 
         _queue_bot_event(
             storage_queue,
@@ -919,17 +933,12 @@ def _translate_one_batch(
             raise RuntimeError(
                 f"{bot_id}: empty or invalid MT5 answer."
             )
-            
-        
 
-        ## status_match = status_matches[0]
-        
         status_matches = list(re.finditer(
             r"(?m)^TRANSLATION_STATUS:\s*([A-Z_]+)\s*$",
             answer,
         ))
-        
-        
+
         if not status_matches:
             raise RuntimeError(
                 f"{bot_id}: missing TRANSLATION_STATUS."
@@ -956,7 +965,7 @@ def _translate_one_batch(
             raise RuntimeError(
                 f"{bot_id}: invalid translation status: {status}"
             )
-        
+
         if status == "I_NEED_TO_RETRY":
             if attempt == 1:
                 _queue_bot_event(
@@ -967,23 +976,21 @@ def _translate_one_batch(
                     "TRANSLATION_RETRY",
                 )
                 continue
-        
+
             raise RuntimeError(
                 f"{bot_id}: retry requested again on second attempt."
             )
-        
+
         if status != "TRANSLATED_OK":
             raise RuntimeError(
                 f"{bot_id}: translation failed with status {status}."
             )
-        
+
         json_text = re.sub(
             r"(?m)^[ \t]*TRANSLATION_STATUS:\s*[A-Z_]+[ \t]*$",
             "",
             answer,
         ).strip()
-
-        
 
         try:
             translated_items = json.loads(json_text)
@@ -1045,11 +1052,6 @@ def _translate_one_batch(
                 f"missing IDs={sorted(missing_ids)}."
             )
 
-        # Save only after the entire batch has passed validation.
-        # storage_queue.put({
-        # Return the validated result.
-        # The worker will submit it to storage only if the scheduler
-        # accepts this attempt as the first successful result.
         return {
             "type": "save",
             "batch_id": batch_id,
@@ -1250,8 +1252,11 @@ def _fisher_worker(
     )
 
     while is_job_active(job_id):
+
+        # تا زمانی که Pool پر است، منتظر خالی شدن ظرفیت می‌مانیم.
         if get_fisher_pool_size() >= 3:
-            return
+            time.sleep(1)
+            continue
 
         with scheduler.condition:
             if scheduler.assignments[consumer_id]:
@@ -1261,7 +1266,10 @@ def _fisher_worker(
                 batch = None
 
         if batch is None:
-            assigned = scheduler.request_work(consumer_id)
+            assigned = scheduler.request_work(
+                consumer_id,
+                wait_timeout=1,
+            )
 
             if assigned is False:
                 return
@@ -1273,6 +1281,9 @@ def _fisher_worker(
 
         model_key = None
         prompt_chars = 0
+        last_answer = ""
+        
+        accepted = False
 
         try:
             if not is_job_active(job_id):
@@ -1281,12 +1292,14 @@ def _fisher_worker(
 
             model = select_next_model(consumer_id)
 
-            
             if model is None:
                 scheduler.disable_and_release(
-                    consumer_id, batch
+                    consumer_id,
+                    batch,
                 )
-                return
+                scheduler.enable_bot(consumer_id)
+                time.sleep(1)
+                continue
 
             model_key = str(model["key"])
 
@@ -1317,19 +1330,21 @@ def _fisher_worker(
             )
             prompt_chars = len(prompt)
 
-            answer = _send_request(
-                model_id,
-                base_url,
-                api_key,
-                prompt,
-                timeout_seconds=180.0,
-            )
-
-            response = {
-                "success": True,
-                "answer": answer,
-                "model_key": model_key,
-            }
+            def request_translation():
+                nonlocal last_answer
+                answer = _send_request(
+                    model_id,
+                    base_url,
+                    api_key,
+                    prompt,
+                    timeout_seconds=180.0,
+                )
+                last_answer = answer
+                return {
+                    "success": True,
+                    "answer": answer,
+                    "model_key": model_key,
+                }
 
             save_item = _translate_one_batch(
                 job_id,
@@ -1339,13 +1354,18 @@ def _fisher_worker(
                 storage_queue,
                 scheduler.batch_label(batch),
                 {consumer_id: model_key},
-                response_override=response,
+                response_override=request_translation,
+            )
+
+            answer_length = sum(
+                len(text)
+                for _, text in save_item["translations"]
             )
 
             record_request_result(
                 model_key=model_key,
                 input_chars=prompt_chars,
-                output_chars=len(answer),
+                output_chars=len(last_answer),
                 success=True,
                 consumer_id=consumer_id,
             )
@@ -1356,15 +1376,27 @@ def _fisher_worker(
                 successful=True,
             )
 
-            
-            if accepted:
-                storage_queue.put(save_item)
+            if not accepted:
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    consumer_id,
+                    "BATCH_DUPLICATE_RESULT_IGNORED",
+                )
+                continue
 
+            # از این نقطه Batch تکمیل شده است.
+            # خطاهای بعدی نباید باعث آزادسازی مجدد آن شوند.
+            storage_queue.put(save_item)
+
+            try:
                 with _ROTATION_LOCK:
                     state = _load_state()
                     retirement = state.get(
                         "fisher_excluded_models", {}
                     )
+
                     excluded = (
                         retirement.get("models", {})
                         if retirement.get("job_id") == str(job_id)
@@ -1372,44 +1404,50 @@ def _fisher_worker(
                     )
 
                     if model_key not in excluded:
-                        try:
-                            add_model_to_fisher_pool(model_key)
-                        except Exception:
-                            traceback.print_exc()
+                        add_model_to_fisher_pool(model_key)
                     else:
-                        # مدل هنگام تست توسط یکی از بات‌ها بازنشسته شده است.
-                        # اجازه ورود دوباره آن به Fisher Pool را نمی‌دهیم.
                         catalog = _load_catalog()
                         state = _load_state()
-                        model = _find_model(catalog, model_key)
+                        model_record = _find_model(
+                            catalog,
+                            model_key,
+                        )
 
-                        if model is not None:
-                            _initialize_model_fields(model)
-                            model["test_status"] = "job_retired"
+                        if model_record is not None:
+                            _initialize_model_fields(model_record)
+                            model_record["test_status"] = "job_retired"
 
                         current_by_consumer = state.setdefault(
                             "current_model_by_consumer", {}
                         )
-                        if current_by_consumer.get(consumer_id) == model_key:
+
+                        if (
+                            current_by_consumer.get(consumer_id)
+                            == model_key
+                        ):
                             current_by_consumer[consumer_id] = None
 
                         _save_catalog(catalog)
                         _save_state(state)
 
-                _queue_bot_event(
-                    storage_queue,
-                    job_id,
-                    make_batch_id(batch),
-                    consumer_id,
-                    "BATCH_TRANSLATION_ACCEPTED",
-                )
+            except Exception:
+                traceback.print_exc()
 
-            if get_fisher_pool_size() >= 3:
-                return
+            _queue_bot_event(
+                storage_queue,
+                job_id,
+                make_batch_id(batch),
+                consumer_id,
+                "BATCH_TRANSLATION_ACCEPTED",
+            )
 
         except Exception as exc:
-            _increment_error(error_state)
+            # اگر Batch قبلاً پذیرفته شده باشد، هرگز آن را آزاد نکن.
+            if accepted:
+                traceback.print_exc()
+                continue
 
+            _increment_error(error_state)
             traceback.print_exc()
 
             if model_key:
