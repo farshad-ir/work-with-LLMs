@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+
 import json
 import re
 import time
@@ -8,6 +9,7 @@ import threading
 import httpx
 
 from app.config import get_env_value, load_config
+
 from app.model_rotation import (
     select_next_model,
     record_request_result,
@@ -20,10 +22,10 @@ from app.ultra_models import (
     is_ultra_model,
     normalize_ultra_model_id,
 )
-
+from app.gateway_logging import log_gateway_event
 
 FISHER_CONSUMER_ID = "fisher"
-FISHER_MAX_TIMEOUT_RETRIES = 3
+FISHER_MAX_TIMEOUT_RETRIES = 5
 
 
 def _normalize_provider(name: str) -> str:
@@ -331,7 +333,14 @@ def translate_fisher_segment(
                 )
 
             model_added_to_pool = True
+            
 
+            log_gateway_event(
+                event="ARRIVED",
+                consumer="fisher",
+                source="pool",
+                model=model_key,
+            )
             
             if not segment_saved:
                 storage_queue.put({
