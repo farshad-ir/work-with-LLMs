@@ -56,7 +56,7 @@ DRAINED = "DRAINED"
 
 
 
-def _initial_bot_models(bot_ids, job_id=None):
+def _initial_bot_models(bot_ids, job_id):
     current_models = {
         bot_id: FIXED_BOT_MODELS[bot_id]
         for bot_id in bot_ids
@@ -97,12 +97,15 @@ def _initial_bot_models(bot_ids, job_id=None):
                         "confirmed",
                         "confirmed_in_progress",
                     }
-                    else "untested"
+                    else model.get("test_status", "untested")
                 )
 
             current_state_models[bot_id] = model_key
 
-            if model.get("test_status") != "confirmed":
+            if model.get("test_status") not in {
+                "confirmed",
+                "confirmed_in_progress",
+            }:
                 model["test_status"] = "in_progress"
 
         state["fisher_excluded_models"] = retirement
@@ -118,20 +121,13 @@ def _retire_model_for_job(bot_id, current_models, job_id):
         catalog = _load_catalog()
         state = _load_state()
 
-        retirement = state.setdefault(
-            "fisher_excluded_models",
-            {
-                "job_id": str(job_id),
-                "models": {},
-            },
-        )
+        retirement = state.get("fisher_excluded_models", {})
 
         if retirement.get("job_id") != str(job_id):
             retirement = {
                 "job_id": str(job_id),
                 "models": {},
             }
-            state["fisher_excluded_models"] = retirement
 
         excluded = retirement.setdefault("models", {})
 
@@ -161,10 +157,13 @@ def _retire_model_for_job(bot_id, current_models, job_id):
                         "confirmed",
                         "confirmed_in_progress",
                     }
-                    else "untested"
+                    else status or "untested"
                 )
 
             model["test_status"] = "job_retired"
+
+        retirement["models"] = excluded
+        state["fisher_excluded_models"] = retirement
 
         current_state_models[bot_id] = None
         current_models[bot_id] = None
@@ -174,7 +173,50 @@ def _retire_model_for_job(bot_id, current_models, job_id):
 
         return model_key
 
+##
+def _restore_job_retired_models(job_id):
+    with _ROTATION_LOCK:
+        catalog = _load_catalog()
+        state = _load_state()
 
+        retirement = state.get("fisher_excluded_models", {})
+
+        if retirement.get("job_id") != str(job_id):
+            return
+
+        excluded = retirement.get("models", {})
+        current_models = state.setdefault(
+            "current_model_by_consumer", {}
+        )
+
+        for model_key, original_status in excluded.items():
+            model = _find_model(catalog, model_key)
+
+            if model is None:
+                continue
+
+            _initialize_model_fields(model)
+
+            if model.get("test_status") == "job_retired":
+                model["test_status"] = (
+                    "confirmed"
+                    if original_status == "confirmed_in_progress"
+                    else original_status
+                )
+
+            for consumer_id, assigned_key in list(
+                current_models.items()
+            ):
+                if assigned_key == model_key:
+                    current_models[consumer_id] = None
+
+        state["fisher_excluded_models"] = {
+            "job_id": None,
+            "models": {},
+        }
+
+        _save_catalog(catalog)
+        _save_state(state)
 
 
 def _log_scheduler(
@@ -809,7 +851,7 @@ class TranslationScheduler:
 
 def _translate_one_batch(
     job_id, batch, bot_id, glossary, storage_queue,
-    batch_label, current_models,
+    batch_label, current_models, response_override=None,
 ):
     batch_id = make_batch_id(batch)
 
@@ -844,14 +886,18 @@ def _translate_one_batch(
         )
 
         
-        response = consult_mt5(
-            inquiry={
-                "question": prompt,
-                "expected_part_ids": expected_ids,
-            },
-            consumer_id=bot_id,
-            model_key=current_models[bot_id],
-        )
+        
+        response = response_override
+
+        if response is None:
+            response = consult_mt5(
+                inquiry={
+                    "question": prompt,
+                    "expected_part_ids": expected_ids,
+                },
+                consumer_id=bot_id,
+                model_key=current_models[bot_id],
+            )
 
 
         _queue_bot_event(
@@ -894,7 +940,8 @@ def _translate_one_batch(
         log_model_usage(
             consumer=bot_id,
             model=response.get(
-                "model_key", FIXED_BOT_MODELS[bot_id]
+                "model_key",
+                current_models.get(bot_id, "unknown"),
             ),
             provider="translator",
             value=0,
@@ -1023,74 +1070,22 @@ def _wait_and_assign_fisher_model(
     job_id,
 ):
     while is_job_active(job_id):
-
         with _ROTATION_LOCK:
-            catalog = _load_catalog()
-            state = _load_state()
+            _retire_model_for_job(
+                bot_id,
+                current_models,
+                job_id,
+            )
 
-            pool = state.setdefault("fisher_pool", [])
+            model = transfer_fisher_model_to_bot(bot_id)
 
-            if pool:
-                model_key = pool[0]
-                model = _find_model(catalog, model_key)
+            if model is not None:
+                model_key = str(model.get("key", ""))
 
-                if model is None:
+                if not model_key:
                     raise RuntimeError(
-                        f"Fisher model not found: {model_key}"
+                        "Transferred Fisher model has no key."
                     )
-
-                _initialize_model_fields(model)
-
-                if model.get("test_status") != "fisher_pool":
-                    raise RuntimeError(
-                        f"Invalid Fisher model status: {model_key}"
-                    )
-
-                current_state_models = (
-                    state["current_model_by_consumer"]
-                )
-
-                # Release the bot's previous model.
-                previous_model_key = current_state_models.get(bot_id)
-
-                if previous_model_key is not None:
-                    previous_model = _find_model(
-                        catalog,
-                        previous_model_key,
-                    )
-
-                    if previous_model is not None:
-                        _initialize_model_fields(previous_model)
-
-                        if previous_model.get("test_status") == "in_progress":
-                            previous_model["test_status"] = "untested"
-
-                        elif previous_model.get("test_status") == "confirmed_in_progress":
-                            previous_model["test_status"] = "confirmed"
-
-                    current_state_models[bot_id] = None
-
-                # Remove any stale ownership of the Fisher model.
-                for consumer_id, assigned_model in list(
-                    current_state_models.items()
-                ):
-                    if (
-                        consumer_id != bot_id
-                        and assigned_model == model_key
-                    ):
-                        current_state_models[consumer_id] = None
-
-                # Transfer the Fisher model to this bot.
-                pool.pop(0)
-
-                model["test_status"] = "in_progress"
-                model["failure_at"] = None
-
-                current_state_models[bot_id] = model_key
-                state["finished"] = False
-
-                _save_catalog(catalog)
-                _save_state(state)
 
                 current_models[bot_id] = model_key
 
@@ -1214,7 +1209,7 @@ def _bot_worker(
             # Disable the bot and release its unfinished batch.
             scheduler.disable_and_release(bot_id, batch)
 
-            # Wait for Fisher and forcefully acquire a replacement model.
+            # Retire the failed model and acquire a Fisher model.
             new_model_key = _wait_and_assign_fisher_model(
                 bot_id,
                 current_models,
@@ -1241,13 +1236,231 @@ def _bot_worker(
 
 
     
+##
+def _fisher_worker(
+    job_id,
+    scheduler,
+    glossary,
+    storage_queue,
+    error_state,
+):
+    consumer_id = "fisher"
+    speed_test_prompt = (
+        "Hi! Could you help me translate something?"
+    )
 
+    while is_job_active(job_id):
+        if get_fisher_pool_size() >= 3:
+            return
+
+        with scheduler.condition:
+            if scheduler.assignments[consumer_id]:
+                batch = scheduler.assignments[consumer_id].pop(0)
+                scheduler.start_original(consumer_id, batch)
+            else:
+                batch = None
+
+        if batch is None:
+            assigned = scheduler.request_work(consumer_id)
+
+            if assigned is False:
+                return
+
+            if assigned is None:
+                continue
+
+            batch = assigned
+
+        model_key = None
+        prompt_chars = 0
+
+        try:
+            if not is_job_active(job_id):
+                scheduler.finish_attempt(consumer_id, batch)
+                return
+
+            model = select_next_model(consumer_id)
+
+            
+            if model is None:
+                scheduler.disable_and_release(
+                    consumer_id, batch
+                )
+                return
+
+            model_key = str(model["key"])
+
+            _, model_id, base_url, api_key = (
+                _get_model_connection(model)
+            )
+
+            started_at = time.monotonic()
+
+            _send_request(
+                model_id,
+                base_url,
+                api_key,
+                speed_test_prompt,
+                timeout_seconds=180.0,
+            )
+
+            elapsed = time.monotonic() - started_at
+
+            if elapsed >= 20:
+                raise RuntimeError(
+                    f"Fisher speed test too slow: {elapsed:.1f}s"
+                )
+
+            prompt = build_batch_translation_prompt(
+                batch,
+                glossary=glossary,
+            )
+            prompt_chars = len(prompt)
+
+            answer = _send_request(
+                model_id,
+                base_url,
+                api_key,
+                prompt,
+                timeout_seconds=180.0,
+            )
+
+            response = {
+                "success": True,
+                "answer": answer,
+                "model_key": model_key,
+            }
+
+            save_item = _translate_one_batch(
+                job_id,
+                batch,
+                consumer_id,
+                glossary,
+                storage_queue,
+                scheduler.batch_label(batch),
+                {consumer_id: model_key},
+                response_override=response,
+            )
+
+            record_request_result(
+                model_key=model_key,
+                input_chars=prompt_chars,
+                output_chars=len(answer),
+                success=True,
+                consumer_id=consumer_id,
+            )
+
+            accepted = scheduler.finish_attempt(
+                consumer_id,
+                batch,
+                successful=True,
+            )
+
+            
+            if accepted:
+                storage_queue.put(save_item)
+
+                with _ROTATION_LOCK:
+                    state = _load_state()
+                    retirement = state.get(
+                        "fisher_excluded_models", {}
+                    )
+                    excluded = (
+                        retirement.get("models", {})
+                        if retirement.get("job_id") == str(job_id)
+                        else {}
+                    )
+
+                    if model_key not in excluded:
+                        try:
+                            add_model_to_fisher_pool(model_key)
+                        except Exception:
+                            traceback.print_exc()
+                    else:
+                        # مدل هنگام تست توسط یکی از بات‌ها بازنشسته شده است.
+                        # اجازه ورود دوباره آن به Fisher Pool را نمی‌دهیم.
+                        catalog = _load_catalog()
+                        state = _load_state()
+                        model = _find_model(catalog, model_key)
+
+                        if model is not None:
+                            _initialize_model_fields(model)
+                            model["test_status"] = "job_retired"
+
+                        current_by_consumer = state.setdefault(
+                            "current_model_by_consumer", {}
+                        )
+                        if current_by_consumer.get(consumer_id) == model_key:
+                            current_by_consumer[consumer_id] = None
+
+                        _save_catalog(catalog)
+                        _save_state(state)
+
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    consumer_id,
+                    "BATCH_TRANSLATION_ACCEPTED",
+                )
+
+            if get_fisher_pool_size() >= 3:
+                return
+
+        except Exception as exc:
+            _increment_error(error_state)
+
+            traceback.print_exc()
+
+            if model_key:
+                try:
+                    record_request_result(
+                        model_key=model_key,
+                        input_chars=prompt_chars,
+                        success=False,
+                        ends_model_test=True,
+                        error_type=type(exc).__name__,
+                        error_message=str(exc)[:500],
+                        consumer_id=consumer_id,
+                    )
+                except Exception:
+                    traceback.print_exc()
+
+            scheduler.disable_and_release(
+                consumer_id,
+                batch,
+            )
+
+            scheduler.enable_bot(consumer_id)
+
+            _queue_bot_event(
+                storage_queue,
+                job_id,
+                make_batch_id(batch),
+                consumer_id,
+                "BATCH_FAILED",
+            )
+
+            continue
 
 
 def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=None ):
-    
+
     storage_queue = queue.Queue()
-    error_state = {"count": 0, "lock": threading.Lock()}
+    error_state = {
+        "count": 0,
+        "lock": threading.Lock(),
+    }
+
+    # Fisher is the seventh scheduler consumer.
+    consumer_ids = list(bot_ids) + ["fisher"]
+
+    scheduler = TranslationScheduler(
+        job_id,
+        batches,
+        consumer_ids,
+        storage_queue,
+    )
 
     storage_thread = threading.Thread(
         target=_storage_worker,
@@ -1256,30 +1469,18 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
         daemon=False,
     )
 
-    scheduler = TranslationScheduler(
-        job_id, batches, bot_ids, storage_queue
-    )
-
-    fisher_stop_event = threading.Event()
-    fisher_thread = None
-
     storage_thread.start()
 
+    workers = []
+
     try:
-        # Start Fisher with its reserved real segment.
-        if fisher_segment is not None:
-            fisher_thread = start_fisher_service(
-                fisher_segment,
-                glossary,
-                storage_queue,
-                build_batch_translation_prompt,
-                fisher_stop_event,
-            )
-            
-        current_models = _initial_bot_models(bot_ids)
-        
-        workers = [
-            threading.Thread(
+        current_models = _initial_bot_models(
+            bot_ids,
+            job_id,
+        )
+
+        for bot_id in bot_ids:
+            worker = threading.Thread(
                 target=_bot_worker,
                 args=(
                     job_id,
@@ -1293,8 +1494,21 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
                 name=f"translation-{bot_id}",
                 daemon=False,
             )
-            for bot_id in bot_ids
-        ]
+            workers.append(worker)
+
+        fisher_worker = threading.Thread(
+            target=_fisher_worker,
+            args=(
+                job_id,
+                scheduler,
+                glossary,
+                storage_queue,
+                error_state,
+            ),
+            name="translation-fisher",
+            daemon=False,
+        )
+        workers.append(fisher_worker)
 
         for worker in workers:
             worker.start()
@@ -1302,23 +1516,12 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
         for worker in workers:
             worker.join()
 
-        # Fisher continues independently until its pool is full.
-        while (
-            fisher_thread is not None
-            and fisher_thread.is_alive()
-            and get_fisher_pool_size() < 3
-            and is_job_active(job_id)
-        ):
-            fisher_stop_event.wait(1)
-    
     finally:
-        # Stop Fisher before shutting down Storage.
-        fisher_stop_event.set()
-
-        if fisher_thread is not None:
-            fisher_thread.join()
-
+        # All workers have stopped before restoring model statuses.
         storage_queue.join()
+
+        _restore_job_retired_models(job_id)
+
         storage_queue.put(None)
         storage_queue.join()
         storage_thread.join()
@@ -1361,17 +1564,10 @@ def _translation_child_entry(job_id, connection):
         before_count = len(pending)
         total_errors = 0
 
-        # Reserve one real segment exclusively for Fisher.
-        fisher_segment = pending.pop(0) if pending else None
+        if pending:
+            batches = partition_segments(pending)
 
-        if pending or fisher_segment is not None:
-
-            batches = (
-                partition_segments(pending)
-                if pending else []
-            )
-
-            if pending and not batches:
+            if not batches:
                 raise RuntimeError(
                     "Pending segments produced no batches."
                 )
@@ -1382,7 +1578,7 @@ def _translation_child_entry(job_id, connection):
                 f"segments={before_count} "
                 f"batches={len(batches)} "
                 f"bots={len(bot_ids)} "
-                f"fisher={'YES' if fisher_segment else 'NO'}"
+                "fisher=YES"
             )
 
             total_errors = _run_translation_cycle(
@@ -1390,7 +1586,6 @@ def _translation_child_entry(job_id, connection):
                 batches,
                 bot_ids,
                 glossary,
-                fisher_segment,
             )
 
         remaining = get_pending_translation_segments(job_id)
@@ -1413,6 +1608,11 @@ def _translation_child_entry(job_id, connection):
 
     except Exception as exc:
         traceback.print_exc()
+
+        try:
+            _restore_job_retired_models(job_id)
+        except Exception:
+            traceback.print_exc()
 
         try:
             fail_job(job_id, str(exc))
