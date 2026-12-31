@@ -7,6 +7,7 @@ import queue
 import threading
 import traceback
 from collections import deque
+from app.model_fisher import start_fisher_service
 
 from app.debate_translator_reference import (
     submit_content, process_next_job, partition_segments,
@@ -918,37 +919,73 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
 
 
 
-def _run_translation_cycle(job_id, batches, bot_ids, glossary):
+def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=None ):
+    
     storage_queue = queue.Queue()
     error_state = {"count": 0, "lock": threading.Lock()}
+
     storage_thread = threading.Thread(
         target=_storage_worker,
         args=(job_id, storage_queue, error_state),
-        name="translation-storage", daemon=False,
+        name="translation-storage",
+        daemon=False,
     )
+
     scheduler = TranslationScheduler(
         job_id, batches, bot_ids, storage_queue
     )
+
+    fisher_stop_event = threading.Event()
+    fisher_thread = None
+
     storage_thread.start()
-    workers = [
-        threading.Thread(
-            target=_bot_worker,
-            args=(job_id, bot_id, scheduler, glossary,
-                  storage_queue, error_state),
-            name=f"translation-{bot_id}", daemon=False,
-        )
-        for bot_id in bot_ids
-    ]
+
     try:
+        # Start Fisher with its reserved real segment.
+        if fisher_segment is not None:
+            fisher_thread = start_fisher_service(
+                fisher_segment,
+                glossary,
+                storage_queue,
+                build_batch_translation_prompt,
+                fisher_stop_event,
+            )
+
+        workers = [
+            threading.Thread(
+                target=_bot_worker,
+                args=(
+                    job_id,
+                    bot_id,
+                    scheduler,
+                    glossary,
+                    storage_queue,
+                    error_state,
+                ),
+                name=f"translation-{bot_id}",
+                daemon=False,
+            )
+            for bot_id in bot_ids
+        ]
+
         for worker in workers:
             worker.start()
+
         for worker in workers:
             worker.join()
+
     finally:
+        # Stop Fisher before shutting down Storage.
+        fisher_stop_event.set()
+
+        if fisher_thread is not None:
+            fisher_thread.join()
+
         storage_queue.join()
         storage_queue.put(None)
         storage_queue.join()
         storage_thread.join()
+
     return error_state["count"]
 
 
