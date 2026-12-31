@@ -144,7 +144,7 @@ def log_model_usage(
     )
 
 
-def trim_gateway_log(max_lines: int = 40) -> None:
+def trim_gateway_log(max_lines: int = 4000) -> None:
     log_path = _get_gateway_log_path()
 
     try:
