@@ -6,23 +6,36 @@ import re
 import queue
 import threading
 import traceback
+import time
 from collections import deque
+
 from app.model_fisher import start_fisher_service
-from app.model_rotation import get_fisher_pool_size
+
+from app.model_rotation import (
+    get_fisher_pool_size,
+    _ROTATION_LOCK,
+    _load_catalog,
+    _load_state,
+    _save_catalog,
+    _save_state,
+    _find_model,
+    _initialize_model_fields,
+)
 
 from app.debate_translator_reference import (
     submit_content, process_next_job, partition_segments,
-    build_batch_translation_prompt, 
+    build_batch_translation_prompt,
     save_translated_segment, get_pending_translation_segments,
     get_job_glossary, claim_translation_job, is_job_active,
     fail_job, record_bot_event, record_job_event,
     make_batch_id, _finalize_translation_job,
 )
+
 from app.mt5_thinker_room import (
     consult_mt5, FIXED_BOT_MODELS, start_translation_bots,
 )
-from app.gateway_logging import log_model_usage
 
+from app.gateway_logging import log_model_usage
 
 # Scheduler states
 INITIAL_DISTRIBUTION = "INITIAL_DISTRIBUTION"
@@ -420,6 +433,36 @@ class TranslationScheduler:
     
         _log_scheduler(message, bot_id)
    
+    def enable_bot(self, bot_id):
+        with self.condition:
+            if bot_id not in self.disabled_bots:
+                return False
+
+            self.disabled_bots.discard(bot_id)
+            self.finished.discard(bot_id)
+
+            self._refresh_state_locked()
+            self.condition.notify_all()
+
+        _queue_bot_event(
+            self.storage_queue,
+            self.job_id,
+            "",
+            bot_id,
+            "BOT_ENABLED",
+        )
+
+        _log_scheduler(
+            f"{bot_id.upper()}: Enabled with a replacement model.",
+            bot_id,
+        )
+
+        return True
+
+    
+    
+    
+    
     ##
     
     def _largest_source_locked(self, receiver_id):
@@ -823,7 +866,85 @@ def _translate_one_batch(
         f"{bot_id}: translation attempts exhausted."
     )
 
+def _wait_and_assign_fisher_model(
+    bot_id,
+    current_models,
+    job_id,
+):
+    while is_job_active(job_id):
 
+        with _ROTATION_LOCK:
+            catalog = _load_catalog()
+            state = _load_state()
+
+            pool = state.setdefault("fisher_pool", [])
+
+            if pool:
+                model_key = pool[0]
+                model = _find_model(catalog, model_key)
+
+                if model is None:
+                    raise RuntimeError(
+                        f"Fisher model not found: {model_key}"
+                    )
+
+                _initialize_model_fields(model)
+
+                if model.get("test_status") != "fisher_pool":
+                    raise RuntimeError(
+                        f"Invalid Fisher model status: {model_key}"
+                    )
+
+                pool.pop(0)
+
+                current_state_models = (
+                    state["current_model_by_consumer"]
+                )
+
+                # Release this bot's previous assignment.
+                previous_model_key = current_state_models.get(bot_id)
+
+                if previous_model_key is not None:
+                    current_state_models[bot_id] = None
+
+                # Forcefully take the new model from its previous owner.
+                for consumer_id, assigned_model in list(
+                    current_state_models.items()
+                ):
+                    if (
+                        consumer_id != bot_id
+                        and assigned_model == model_key
+                    ):
+                        current_state_models[consumer_id] = None
+
+                # Assign the Fisher model to this bot.
+                model["test_status"] = "in_progress"
+                # model["last_tested_at"] = None
+                model["failure_at"] = None
+
+                current_state_models[bot_id] = model_key
+                state["finished"] = False
+
+                _save_catalog(catalog)
+                _save_state(state)
+
+                # Keep the worker's local model assignment synchronized.
+                current_models[bot_id] = model_key
+
+                log_model_usage(
+                    consumer=bot_id,
+                    model=model_key,
+                    provider="scheduler",
+                    value=0,
+                    status_event="FISHER_MODEL_ASSIGNED",
+                )
+
+                return model_key
+
+        # Do not hold a batch while waiting for Fisher.
+        time.sleep(1)
+
+    return None
 
 def _bot_worker(
     job_id, bot_id, scheduler, glossary,
@@ -907,6 +1028,7 @@ def _bot_worker(
                     "BATCH_DUPLICATE_RESULT_IGNORED",
                 )
 
+        
         except Exception:
             _increment_error(error_state)
 
@@ -924,9 +1046,33 @@ def _bot_worker(
                 "BATCH_FAILED",
             )
 
-            # Disable this bot and release its unfinished work.
+            # Disable the bot and release its unfinished batch.
             scheduler.disable_and_release(bot_id, batch)
-            return
+
+            # Wait for Fisher and forcefully acquire a replacement model.
+            new_model_key = _wait_and_assign_fisher_model(
+                bot_id,
+                current_models,
+                job_id,
+            )
+
+            if new_model_key is None:
+                return
+
+            # Re-enable the bot after its model has been replaced.
+            if not scheduler.enable_bot(bot_id):
+                return
+
+            _queue_bot_event(
+                storage_queue,
+                job_id,
+                make_batch_id(batch),
+                bot_id,
+                "BOT_MODEL_REPLACED",
+            )
+
+            # Continue with the released batch and the new model.
+            continue
 
 
     
