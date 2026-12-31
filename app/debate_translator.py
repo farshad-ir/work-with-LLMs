@@ -1012,46 +1012,27 @@ def _translation_child_entry(job_id, connection):
         # Reserve one real, untranslated segment exclusively for Fisher.
         fisher_segment = pending.pop(0) if pending else None
 
-        if pending:
-            batches = partition_segments(pending)
-            if not batches:
+        
+        if pending or fisher_segment is not None:
+            batches = partition_segments(pending) if pending else []
+        
+            if pending and not batches:
                 raise RuntimeError("Pending segments produced no batches.")
+        
             print(
                 "[TRANSLATION CYCLE] "
                 f"job={job_id} segments={before_count} "
-                f"batches={len(batches)} bots={len(bot_ids)}"
+                f"batches={len(batches)} bots={len(bot_ids)} "
+                f"fisher={'YES' if fisher_segment is not None else 'NO'}"
             )
+        
             total_errors = _run_translation_cycle(
-                job_id, batches, bot_ids, glossary
+                job_id,
+                batches,
+                bot_ids,
+                glossary,
+                fisher_segment,
             )
-
-        remaining = get_pending_translation_segments(job_id)
-        after_count = len(remaining)
-        print(
-            "[TRANSLATION PROGRESS] "
-            f"job={job_id} translated={before_count-after_count} "
-            f"remaining={after_count} errors={total_errors}"
-        )
-        result = _finalize_translation_job(job_id)
-        result["translation_errors"] = total_errors
-        result["remaining_segments"] = after_count
-        connection.send(result)
-
-    except Exception as exc:
-        traceback.print_exc()
-        try:
-            fail_job(job_id, str(exc))
-        except Exception:
-            traceback.print_exc()
-        try:
-            connection.send({
-                "job_id": job_id, "status": "FAILED",
-                "error": str(exc), "resume_available": True,
-            })
-        except (BrokenPipeError, EOFError, OSError):
-            pass
-    finally:
-        connection.close()
 
 
 def resume_translation_job(job_id: str) -> dict:
