@@ -397,8 +397,8 @@ class TranslationScheduler:
 
 
 
-def batch_label(self, batch):
-    return self.batch_labels[make_batch_id(batch)]
+    def batch_label(self, batch):
+        return self.batch_labels[make_batch_id(batch)]
     
     def _has_free_batches_locked(self):
         return any(self.assignments[bot] for bot in self.bot_ids)
