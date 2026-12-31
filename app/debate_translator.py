@@ -1108,6 +1108,7 @@ def _wait_and_assign_fisher_model(
     return None
 
 
+
 def _bot_worker(
     job_id, bot_id, scheduler, glossary,
     storage_queue, error_state, current_models,
@@ -1130,18 +1131,17 @@ def _bot_worker(
                 return
 
             if assigned is None:
-                # Free batches were transferred into this bot's queue.
                 continue
 
             batch = assigned
+
+        accepted = False
 
         try:
             if not is_job_active(job_id):
                 scheduler.finish_attempt(bot_id, batch)
                 return
 
-            
-            
             save_item = _translate_one_batch(
                 job_id,
                 batch,
@@ -1152,7 +1152,6 @@ def _bot_worker(
                 current_models,
             )
 
-            # Validate the returned result before marking the batch complete.
             if (
                 not isinstance(save_item, dict)
                 or save_item.get("type") != "save"
@@ -1163,7 +1162,6 @@ def _bot_worker(
                     f"{bot_id}: invalid result returned for batch."
                 )
 
-            # Only the first successful attempt is accepted.
             accepted = scheduler.finish_attempt(
                 bot_id,
                 batch,
@@ -1181,7 +1179,6 @@ def _bot_worker(
                     "BATCH_TRANSLATION_ACCEPTED",
                 )
             else:
-                # Another parallel attempt already won.
                 _queue_bot_event(
                     storage_queue,
                     job_id,
@@ -1190,15 +1187,19 @@ def _bot_worker(
                     "BATCH_DUPLICATE_RESULT_IGNORED",
                 )
 
-        
         except Exception:
             _increment_error(error_state)
 
             print(
                 f"[BATCH ERROR] bot={bot_id} "
-                f"batch={scheduler.batch_label(batch)}"
+                f"batch={scheduler.batch_label(batch)} "
+                f"accepted={accepted}"
             )
             traceback.print_exc()
+
+            # Batch پذیرفته‌شده نباید دوباره آزاد یا ترجمه شود.
+            if accepted:
+                continue
 
             _queue_bot_event(
                 storage_queue,
@@ -1208,10 +1209,8 @@ def _bot_worker(
                 "BATCH_FAILED",
             )
 
-            # Disable the bot and release its unfinished batch.
             scheduler.disable_and_release(bot_id, batch)
 
-            # Retire the failed model and acquire a Fisher model.
             new_model_key = _wait_and_assign_fisher_model(
                 bot_id,
                 current_models,
@@ -1221,7 +1220,6 @@ def _bot_worker(
             if new_model_key is None:
                 return
 
-            # Re-enable the bot after its model has been replaced.
             if not scheduler.enable_bot(bot_id):
                 return
 
@@ -1233,10 +1231,7 @@ def _bot_worker(
                 "BOT_MODEL_REPLACED",
             )
 
-            # Continue with the released batch and the new model.
             continue
-
-
     
 ##
 def _fisher_worker(
@@ -1253,8 +1248,13 @@ def _fisher_worker(
 
     while is_job_active(job_id):
 
-        # تا زمانی که Pool پر است، منتظر خالی شدن ظرفیت می‌مانیم.
         if get_fisher_pool_size() >= 3:
+            # اگر دیگر هیچ Batch آزاد یا فعالی وجود ندارد،
+            # Fisher هم باید خارج شود.
+            with scheduler.condition:
+                if scheduler.state == DRAINED:
+                    return
+
             time.sleep(1)
             continue
 
@@ -1282,7 +1282,6 @@ def _fisher_worker(
         model_key = None
         prompt_chars = 0
         last_answer = ""
-        
         accepted = False
 
         try:
@@ -1332,6 +1331,7 @@ def _fisher_worker(
 
             def request_translation():
                 nonlocal last_answer
+
                 answer = _send_request(
                     model_id,
                     base_url,
@@ -1339,7 +1339,9 @@ def _fisher_worker(
                     prompt,
                     timeout_seconds=180.0,
                 )
+
                 last_answer = answer
+
                 return {
                     "success": True,
                     "answer": answer,
@@ -1355,11 +1357,6 @@ def _fisher_worker(
                 scheduler.batch_label(batch),
                 {consumer_id: model_key},
                 response_override=request_translation,
-            )
-
-            answer_length = sum(
-                len(text)
-                for _, text in save_item["translations"]
             )
 
             record_request_result(
@@ -1394,7 +1391,8 @@ def _fisher_worker(
                 with _ROTATION_LOCK:
                     state = _load_state()
                     retirement = state.get(
-                        "fisher_excluded_models", {}
+                        "fisher_excluded_models",
+                        {},
                     )
 
                     excluded = (
@@ -1408,6 +1406,7 @@ def _fisher_worker(
                     else:
                         catalog = _load_catalog()
                         state = _load_state()
+
                         model_record = _find_model(
                             catalog,
                             model_key,
@@ -1418,7 +1417,8 @@ def _fisher_worker(
                             model_record["test_status"] = "job_retired"
 
                         current_by_consumer = state.setdefault(
-                            "current_model_by_consumer", {}
+                            "current_model_by_consumer",
+                            {},
                         )
 
                         if (
@@ -1442,8 +1442,10 @@ def _fisher_worker(
             )
 
         except Exception as exc:
-            # اگر Batch قبلاً پذیرفته شده باشد، هرگز آن را آزاد نکن.
+            # اگر Batch قبلاً پذیرفته شده باشد،
+            # هرگز آن را آزاد نکن.
             if accepted:
+                _increment_error(error_state)
                 traceback.print_exc()
                 continue
 
