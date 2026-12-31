@@ -49,10 +49,6 @@ DRAINED = "DRAINED"
 
 
 def _initial_bot_models(bot_ids, job_id=None):
-    """
-    Register fixed model ownership at the beginning of a job.
-    Retired models are tracked per job.
-    """
     current_models = {
         bot_id: FIXED_BOT_MODELS[bot_id]
         for bot_id in bot_ids
@@ -75,22 +71,85 @@ def _initial_bot_models(bot_ids, job_id=None):
                 )
 
             _initialize_model_fields(model)
-
             current_state_models[bot_id] = model_key
 
             if model.get("test_status") != "confirmed":
                 model["test_status"] = "in_progress"
 
-        # Reset retirement history for this new job.
         state["fisher_excluded_models"] = {
             "job_id": str(job_id) if job_id is not None else None,
-            "models": [],
+            "models": {},
         }
 
         _save_catalog(catalog)
         _save_state(state)
 
     return current_models
+
+
+def _retire_model_for_job(bot_id, current_models, job_id):
+    """
+    Exclude a bot's retired model from Fisher selection
+    for the lifetime of the current translation job.
+    """
+    with _ROTATION_LOCK:
+        catalog = _load_catalog()
+        state = _load_state()
+
+        retirement = state.setdefault(
+            "fisher_excluded_models",
+            {"job_id": str(job_id), "models": {}},
+        )
+
+        if retirement.get("job_id") != str(job_id):
+            retirement = {
+                "job_id": str(job_id),
+                "models": {},
+            }
+            state["fisher_excluded_models"] = retirement
+
+        excluded = retirement.setdefault("models", {})
+
+        current_state_models = state.setdefault(
+            "current_model_by_consumer", {}
+        )
+
+        model_key = current_state_models.get(bot_id)
+
+        if not model_key:
+            model_key = current_models.get(bot_id)
+
+        if not model_key:
+            return None
+
+        model = _find_model(catalog, model_key)
+
+        if model is not None:
+            _initialize_model_fields(model)
+
+            status = model.get("test_status")
+
+            if model_key not in excluded:
+                excluded[model_key] = (
+                    "confirmed"
+                    if status in {
+                        "confirmed",
+                        "confirmed_in_progress",
+                    }
+                    else "untested"
+                )
+
+            # A status outside both ordinary and confirmed
+            # selection groups prevents Fisher from selecting it.
+            model["test_status"] = "job_retired"
+
+        current_state_models[bot_id] = None
+        current_models[bot_id] = None
+
+        _save_catalog(catalog)
+        _save_state(state)
+
+        return model_key
 
 
 
