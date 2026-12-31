@@ -1208,7 +1208,7 @@ def split_persian_documents(
 # ============================================================
 
 MIN_TRANSLATION_WORDS = 8
-TRANSLATION_BATCH_MAX_WORDS = 200
+TRANSLATION_BATCH_MAX_WORDS = 1200
 
 
 def count_words(text: str) -> int:
