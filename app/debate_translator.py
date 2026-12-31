@@ -9,6 +9,11 @@ import traceback
 import time
 from collections import deque
 
+from app.gateway_logging import (
+    log_model_usage,
+    log_gateway_event,
+)
+
 from app.model_fisher import start_fisher_service
 
 from app.model_rotation import (
@@ -936,12 +941,11 @@ def _wait_and_assign_fisher_model(
                 current_models[bot_id] = model_key
 
                 try:
-                    log_model_usage(
+                    log_gateway_event(
+                        event="ASSIGNED",
                         consumer=bot_id,
+                        source="fisher",
                         model=model_key,
-                        provider="scheduler",
-                        value=0,
-                        status_event="FISHER_MODEL_ASSIGNED",
                     )
                 except Exception:
                     traceback.print_exc()
