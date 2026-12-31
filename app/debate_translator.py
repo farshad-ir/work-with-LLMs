@@ -8,6 +8,7 @@ import threading
 import traceback
 from collections import deque
 from app.model_fisher import start_fisher_service
+from app.model_rotation import get_fisher_pool_size
 
 from app.debate_translator_reference import (
     submit_content, process_next_job, partition_segments,
@@ -974,6 +975,15 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
         for worker in workers:
             worker.join()
 
+        # Fisher continues independently until its pool is full.
+        while (
+            fisher_thread is not None
+            and fisher_thread.is_alive()
+            and get_fisher_pool_size() < 3
+            and is_job_active(job_id)
+        ):
+            fisher_stop_event.wait(1)
+    
     finally:
         # Stop Fisher before shutting down Storage.
         fisher_stop_event.set()
