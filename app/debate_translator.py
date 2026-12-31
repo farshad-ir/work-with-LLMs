@@ -483,12 +483,19 @@ class TranslationScheduler:
         candidates = [
             (len(self.assignments[bot]), index, bot)
             for index, bot in enumerate(self.bot_ids)
-            if bot != receiver_id and self.assignments[bot]
+            if (
+                bot != receiver_id
+                and bot not in self.disabled_bots
+                and self.assignments[bot]
+            )
         ]
+
         if not candidates:
             return None
+
         # Largest queue; stable tie-break by configured bot order.
         return max(candidates, key=lambda x: (x[0], -x[1]))[2]
+        
 
     
     
@@ -556,8 +563,8 @@ class TranslationScheduler:
                     self.finished.add(bot_id)
     
                     _log_scheduler(
-                        f"{bot_id.upper()}: No work available.",
-                        bot_id,
+                        event="FINISHED",
+                        bot_id=bot_id,
                     )
     
                     _queue_bot_event(
@@ -625,8 +632,8 @@ class TranslationScheduler:
                         self.finished.add(bot_id)
     
                         _log_scheduler(
-                            f"{bot_id.upper()}: No work available.",
-                            bot_id,
+                            event="FINISHED",
+                            bot_id=bot_id,
                         )
     
                         _queue_bot_event(
