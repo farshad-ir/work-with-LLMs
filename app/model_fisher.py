@@ -226,6 +226,7 @@ def translate_fisher_segment(
     glossary: dict | None,
     storage_queue,
     prompt_builder,
+    stop_event: threading.Event | None = None,
     batch_id: str = "fisher",
     batch_label: str = "Fisher",
 ) -> bool:
@@ -250,6 +251,11 @@ def translate_fisher_segment(
     segment_saved = False
     
     while True:
+
+        if stop_event is not None and stop_event.is_set():
+            print("[FISHER] Stop signal received.")
+            return segment_saved
+        
         # Wait while the Fisher pool is full.
         if get_fisher_pool_size() >= 3:
             time.sleep(2)
@@ -382,11 +388,13 @@ def translate_fisher_segment(
                 ends_model_test=True,
             )
 
+
 def start_fisher_service(
     segment: dict,
     glossary: dict | None,
     storage_queue,
     prompt_builder,
+    stop_event: threading.Event | None = None,
 ) -> threading.Thread:
 
     worker = threading.Thread(
@@ -396,6 +404,7 @@ def start_fisher_service(
             glossary,
             storage_queue,
             prompt_builder,
+            stop_event,
         ),
         name="translation-fisher",
         daemon=False,
