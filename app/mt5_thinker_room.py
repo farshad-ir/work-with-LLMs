@@ -411,14 +411,22 @@ def consult_mt5(
 
     input_chars = len(prompt)
     transient_failures_by_model: dict[str, int] = {}
+    requested_model_key = model_key
     
     while True:
         
         
-        if model_key is not None:
-            selected_model = _get_model_from_key(model_key)
+        
+        if requested_model_key is not None:
+            selected_model = _get_model_from_key(
+                requested_model_key
+            )
+        
         elif consumer_id in FIXED_BOT_MODELS:
-            selected_model = _get_fixed_bot_model(consumer_id)
+            raise ValueError(
+                f"{consumer_id}: model_key must be provided by caller."
+            )
+        
         else:
             selected_model = select_next_model(consumer_id)
         
@@ -433,7 +441,7 @@ def consult_mt5(
 
         model_id = str(selected_model.get("id", ""))
 
-        model_key = str(
+        active_model_key = str(
             selected_model.get("key")
             or f"{provider_name}:{model_id}"
         )
