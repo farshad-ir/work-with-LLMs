@@ -48,10 +48,12 @@ ACTIVE_BATCHES_ONLY = "ACTIVE_BATCHES_ONLY"
 DRAINED = "DRAINED"
 
 
+
 def _initial_bot_models(bot_ids, job_id=None):
     current_models = {
         bot_id: FIXED_BOT_MODELS[bot_id]
         for bot_id in bot_ids
+        if bot_id in FIXED_BOT_MODELS
     }
 
     with _ROTATION_LOCK:
@@ -62,6 +64,15 @@ def _initial_bot_models(bot_ids, job_id=None):
             "current_model_by_consumer", {}
         )
 
+        retirement = state.get("fisher_excluded_models", {})
+        if retirement.get("job_id") != str(job_id):
+            retirement = {
+                "job_id": str(job_id),
+                "models": {},
+            }
+
+        excluded = retirement.setdefault("models", {})
+
         for bot_id, model_key in current_models.items():
             model = _find_model(catalog, model_key)
 
@@ -71,15 +82,23 @@ def _initial_bot_models(bot_ids, job_id=None):
                 )
 
             _initialize_model_fields(model)
+
+            if model_key not in excluded:
+                excluded[model_key] = (
+                    "confirmed"
+                    if model.get("test_status") in {
+                        "confirmed",
+                        "confirmed_in_progress",
+                    }
+                    else "untested"
+                )
+
             current_state_models[bot_id] = model_key
 
             if model.get("test_status") != "confirmed":
                 model["test_status"] = "in_progress"
 
-        state["fisher_excluded_models"] = {
-            "job_id": str(job_id) if job_id is not None else None,
-            "models": {},
-        }
+        state["fisher_excluded_models"] = retirement
 
         _save_catalog(catalog)
         _save_state(state)
@@ -88,17 +107,16 @@ def _initial_bot_models(bot_ids, job_id=None):
 
 
 def _retire_model_for_job(bot_id, current_models, job_id):
-    """
-    Exclude a bot's retired model from Fisher selection
-    for the lifetime of the current translation job.
-    """
     with _ROTATION_LOCK:
         catalog = _load_catalog()
         state = _load_state()
 
         retirement = state.setdefault(
             "fisher_excluded_models",
-            {"job_id": str(job_id), "models": {}},
+            {
+                "job_id": str(job_id),
+                "models": {},
+            },
         )
 
         if retirement.get("job_id") != str(job_id):
@@ -114,10 +132,10 @@ def _retire_model_for_job(bot_id, current_models, job_id):
             "current_model_by_consumer", {}
         )
 
-        model_key = current_state_models.get(bot_id)
-
-        if not model_key:
-            model_key = current_models.get(bot_id)
+        model_key = (
+            current_state_models.get(bot_id)
+            or current_models.get(bot_id)
+        )
 
         if not model_key:
             return None
@@ -139,8 +157,6 @@ def _retire_model_for_job(bot_id, current_models, job_id):
                     else "untested"
                 )
 
-            # A status outside both ordinary and confirmed
-            # selection groups prevents Fisher from selecting it.
             model["test_status"] = "job_retired"
 
         current_state_models[bot_id] = None
@@ -382,7 +398,7 @@ class TranslationScheduler:
 
 
 def batch_label(self, batch):
-        return self.batch_labels[make_batch_id(batch)]
+    return self.batch_labels[make_batch_id(batch)]
     
     def _has_free_batches_locked(self):
         return any(self.assignments[bot] for bot in self.bot_ids)
