@@ -266,6 +266,7 @@ class TranslationScheduler:
             _log_scheduler(
                 event=f"INIT-{len(owned)}",
                 bot_id=bot_id,
+                model=FIXED_BOT_MODELS[bot_id],
             )
 
             for batch in owned:
@@ -278,10 +279,11 @@ class TranslationScheduler:
                 )
 
         self._refresh_state_locked()
-        
 
 
-    def batch_label(self, batch):
+
+
+def batch_label(self, batch):
         return self.batch_labels[make_batch_id(batch)]
     
     def _has_free_batches_locked(self):
