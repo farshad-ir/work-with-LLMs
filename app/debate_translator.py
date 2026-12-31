@@ -208,10 +208,9 @@ def _initial_batch_assignment(batches, bot_ids):
 
 def _format_transferred_batch_ranges(moved, batch_labels):
     numbers = sorted(
-        int(re.search(
-            r"(\d+)$",
-            batch_labels[make_batch_id(batch)],
-        ).group(1))
+        int(
+            batch_labels[make_batch_id(batch)].split("-")[-1]
+        )
         for batch in moved
     )
 
@@ -224,10 +223,9 @@ def _format_transferred_batch_ranges(moved, batch_labels):
     for number in numbers[1:]:
         if number == previous + 1:
             previous = number
-            continue
-
-        ranges.append((start, previous))
-        start = previous = number
+        else:
+            ranges.append((start, previous))
+            start = previous = number
 
     ranges.append((start, previous))
 
@@ -238,6 +236,7 @@ def _format_transferred_batch_ranges(moved, batch_labels):
 class TranslationScheduler:
     """One locked state machine and FIFO service queue for all idle bots."""
 
+    
     def __init__(self, job_id, batches, bot_ids, storage_queue):
         self.job_id = job_id
         self.bot_ids = list(bot_ids)
@@ -251,8 +250,7 @@ class TranslationScheduler:
         self.finished = set()
         self.disabled_bots = set()
         self.active_batches = {}
-        
-        
+
         self.batch_order = {
             make_batch_id(batch): index
             for index, batch in enumerate(batches)
@@ -263,25 +261,24 @@ class TranslationScheduler:
             make_batch_id(batch): f"BATCH-{index + 1:03d}"
             for index, batch in enumerate(batches)
         }
-        
 
-        _log_scheduler(
+        for bot_id, owned in self.assignments.items():
+            _log_scheduler(
                 event=f"INIT-{len(owned)}",
                 bot_id=bot_id,
             )
-        
-        for bot_id, owned in self.assignments.items():
-            _log_scheduler(
-                f"{bot_id.upper()}: Initially assigned "
-                f"{len(owned)} batches.", bot_id,
-            )
+
             for batch in owned:
                 _queue_bot_event(
-                    storage_queue, job_id, make_batch_id(batch),
-                    bot_id, "BATCH_ASSIGNED",
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    bot_id,
+                    "BATCH_ASSIGNED",
                 )
 
         self._refresh_state_locked()
+        
 
 
     def batch_label(self, batch):
