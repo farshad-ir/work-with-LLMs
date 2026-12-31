@@ -13,7 +13,44 @@ def _get_gateway_log_path() -> Path:
     return log_dir / "gateway.log"
 
 
+def log_gateway_event(
+    event: str,
+    consumer: str,
+    source: str,
+    model: str,
+) -> None:
+    enabled = get_env_value(
+        "GATEWAY_SHORT_LOG_ENABLED"
+    ).strip().lower()
 
+    if enabled not in ("1", "true", "yes", "on"):
+        return
+
+    new_line = (
+        f"{event[:10]:<10} "
+        f"{consumer[:10]:<10} "
+        f"{source[:15]:<15} "
+        f"{model}"
+    )
+
+    log_path = _get_gateway_log_path()
+
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with _SHORT_LOG_LOCK:
+            fd = os.open(
+                str(log_path),
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o640,
+            )
+
+            with os.fdopen(fd, "a", encoding="utf-8") as file:
+                file.write(new_line + "\n")
+
+    except OSError:
+        pass
+        
 
 
 def log_model_usage(
