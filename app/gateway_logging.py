@@ -53,6 +53,7 @@ def log_gateway_event(
         
 
 
+
 def log_model_usage(
     consumer: str,
     model: str,
@@ -60,7 +61,6 @@ def log_model_usage(
     value: int | str,
     status_event: str | None = None,
 ) -> None:
-
     enabled = get_env_value(
         "GATEWAY_SHORT_LOG_ENABLED"
     ).strip().lower()
@@ -68,131 +68,80 @@ def log_model_usage(
     if enabled not in ("1", "true", "yes", "on"):
         return
 
-    log_path = _get_gateway_log_path()
+    model = str(model)
+    provider = str(provider)
 
-    first = value
-    second = consumer
-    third = provider
-    fourth = model
+    if ":" in model:
+        full_model = model
+    elif provider not in ("", "scheduler", "db_saver"):
+        full_model = f"{provider}:{model}"
+    else:
+        full_model = model
+
+    event = str(value)
+    source = provider
 
     if status_event is not None:
-
-        saved_match = re.search(
+        saved = re.search(
             r"BATCH_SAVED\s+batch=BATCH-(\d+)",
             status_event,
         )
-
-        not_saved_match = re.search(
+        not_saved = re.search(
             r"BATCH_NOT_SAVED\s+batch=BATCH-(\d+)",
             status_event,
         )
-
-        status_match = re.search(
+        status = re.search(
             r"MODEL_STATUS\s+batch=BATCH-(\d+)"
             r".*?status=([A-Z_]+)",
             status_event,
         )
-
-        transfer_match = re.search(
-            r"(\d+)\s+batches transferred from "
-            r"BOT(\d+)\s+to\s+BOT(\d+)",
+        transition = re.search(
+            r"([UCF])>([UCF])\s+([A-Z_]+)",
             status_event,
-            re.IGNORECASE,
         )
 
-        share_match = re.search(
-            r"BATCH-(\d+),\s*owned by BOT(\d+), "
-            r"is now shared with BOT(\d+)",
-            status_event,
-            re.IGNORECASE,
-        )
-
-        if transfer_match:
-            count = transfer_match.group(1)
-            source = transfer_match.group(2)
-            destination = transfer_match.group(3)
-
-            first = f"T-bot{source}"
-            second = count
-            third = f"bot{destination}"
-
-        elif share_match:
-            batch_number = share_match.group(1)
-            destination = share_match.group(3)
-
-            first = "SHARE"
-            second = f"B-{batch_number}"
-            third = f"bot{destination}"
-
-        elif saved_match:
-            first = "SAVED"
-            second = f"B-{saved_match.group(1)}"
-            third = consumer
-
-        elif not_saved_match:
-            first = "NOT-SAVED"
-            second = f"B-{not_saved_match.group(1)}"
-            third = consumer
-
-        elif status_match:
-            batch_number = status_match.group(1)
-            translation_status = status_match.group(2)
-
-            first = (
+        if saved:
+            event = "SAVED"
+            source = f"B-{saved.group(1)}"
+        elif not_saved:
+            event = "NOT-SAVED"
+            source = f"B-{not_saved.group(1)}"
+        elif status:
+            batch_number, result = status.groups()
+            event = (
                 "RET-OK"
-                if translation_status == "TRANSLATED_OK"
-                else f"RET-{translation_status}"
+                if result == "TRANSLATED_OK"
+                else f"RET-{result}"
             )
-            second = f"B-{batch_number}"
-            third = consumer
-
+            source = f"B-{batch_number}"
+        elif transition:
+            before, after, reason = transition.groups()
+            event = f"{before}>{after}-{reason}"
         else:
-            first = str(status_event)[:10]
+            event = str(status_event)[:10]
 
     else:
-        first = str(value)
-
-        if first == "provider_connection_error":
-            first = "(WebErr)"
-
-        elif first.isdigit():
-            if len(first) == 3 and first[0] in ("4", "5"):
-                first = f"({first})"
-            else:
-                first = f"{int(first):,}"
-
-        elif first in ("TiOut", "WebErr"):
-            first = f"({first})"
-
-        elif first.startswith("(") and first.endswith(")"):
-            pass
-
-        elif first:
-            first = f"({first[:8]})"
-
-    new_line = (
-        f"{str(first)[:10]:<10} "
-        f"{str(second)[:10]:<10} "
-        f"{str(third)[:15]:<15} "
-        f"{fourth}"
-    )
-
-    try:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-
-        with _SHORT_LOG_LOCK:
-            fd = os.open(
-                str(log_path),
-                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                0o640,
+        if event == "provider_connection_error":
+            event = "(WebErr)"
+        elif event.isdigit():
+            event = (
+                f"({event})"
+                if len(event) == 3 and event[0] in ("4", "5")
+                else f"{int(event):,}"
             )
+        elif event in ("TiOut", "WebErr"):
+            event = f"({event})"
+        elif event and not (
+            event.startswith("(") and event.endswith(")")
+        ):
+            event = f"({event[:8]})"
 
-            with os.fdopen(fd, "a", encoding="utf-8") as file:
-                file.write(new_line + "\n")
-
-    except OSError:
-        pass
-
+    log_gateway_event(
+        event=event,
+        consumer=consumer,
+        source=source,
+        model=full_model,
+    )
 
 
 def trim_gateway_log(max_lines: int = 40) -> None:
