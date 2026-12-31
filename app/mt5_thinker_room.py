@@ -446,12 +446,13 @@ def consult_mt5(
             or f"{provider_name}:{model_id}"
         )
         
+        
         try:
-            if model_key == "nvidia:nvidia/nemotron-3.5-content-safety":
+            if active_model_key == "nvidia:nvidia/nemotron-3.5-content-safety":
                 raise ValueError(
                     "MT5_REJECTED_MODEL: Model is not suitable for MT5."
                 )
-        
+
             config = load_config()
             providers = config.get("providers", {})
 
@@ -459,22 +460,15 @@ def consult_mt5(
                 (
                     value
                     for name, value in providers.items()
-                    if _normalize_provider_name(name)
-                    == provider_name
+                    if _normalize_provider_name(name) == provider_name
                 ),
                 {},
             )
 
-            base_url = str(
-                provider.get("base_url", "")
-            ).rstrip("/")
+            base_url = str(provider.get("base_url", "")).rstrip("/")
 
             key_name = provider.get("api_key_env", "")
-            api_key = (
-                get_env_value(key_name)
-                if key_name
-                else ""
-            )
+            api_key = get_env_value(key_name) if key_name else ""
 
             if (
                 not provider.get("enabled", False)
@@ -493,17 +487,11 @@ def consult_mt5(
                 "Accept": "application/json",
             }
 
-
             messages = inquiry.get("messages")
 
             if not isinstance(messages, list) or not messages:
-                messages = [
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    }
-                ]
-            
+                messages = [{"role": "user", "content": prompt}]
+
             request_body = {
                 "model": model_id,
                 "messages": messages,
@@ -519,15 +507,12 @@ def consult_mt5(
                         indent=2,
                     ),
                 )
-                
+
             response = httpx.post(
                 f"{base_url}/chat/completions",
                 json=request_body,
                 headers=headers,
-                timeout=httpx.Timeout(
-                    180.0,
-                    connect=15.0,
-                ),
+                timeout=httpx.Timeout(180.0, connect=15.0),
             )
 
             if response.status_code >= 400:
@@ -537,7 +522,6 @@ def consult_mt5(
                 )
 
             provider_payload = response.json()
-
             choices = provider_payload.get("choices")
 
             if (
@@ -545,30 +529,24 @@ def consult_mt5(
                 or not choices
                 or not isinstance(choices[0], dict)
             ):
-                raise ValueError(
-                    "Invalid Chat Completions response."
-                )
+                raise ValueError("Invalid Chat Completions response.")
 
             message = choices[0].get("message")
 
             if not isinstance(message, dict):
-                raise ValueError(
-                    "Provider response has no message."
-                )
+                raise ValueError("Provider response has no message.")
 
             answer = message.get("content")
 
             if not isinstance(answer, str) or not answer.strip():
-                raise ValueError(
-                    "Provider response content is not text."
-                )
+                raise ValueError("Provider response content is not text.")
 
             if consumer_id == "bot1":
                 _save_bot1_debug(
                     "OUTPUT",
                     json.dumps(
                         {
-                            "model": model_key,
+                            "model": active_model_key,
                             "finish_reason": choices[0].get("finish_reason"),
                             "usage": provider_payload.get("usage"),
                             "answer": answer,
@@ -577,68 +555,56 @@ def consult_mt5(
                         indent=2,
                     ),
                 )
-            
-            output_chars = len(answer)
 
+            output_chars = len(answer)
             finish_reason = choices[0].get("finish_reason")
             usage = provider_payload.get("usage")
-            
-            
-            
+
             _record_result(
-                model_key=model_key,
+                model_key=active_model_key,
                 input_chars=input_chars,
                 success=True,
                 output_chars=output_chars,
                 consumer_id=consumer_id,
             )
-            
-            transient_failures_by_model.pop(model_key, None)
+
+            transient_failures_by_model.pop(active_model_key, None)
 
             return {
                 "success": True,
-                "model_key": model_key,
+                "model_key": active_model_key,
                 "answer": answer,
                 "finish_reason": finish_reason,
                 "usage": usage,
             }
 
-
-
         except Exception as exc:
-
             error_type = _classify_mt5_error(exc)
-
             is_transient = error_type in {"TiOut", "WebErr"}
 
             if is_transient:
-                transient_failures_by_model[model_key] = (
-                    transient_failures_by_model.get(model_key, 0) + 1
+                transient_failures_by_model[active_model_key] = (
+                    transient_failures_by_model.get(active_model_key, 0) + 1
                 )
-                transient_attempt = transient_failures_by_model[model_key]
+                transient_attempt = transient_failures_by_model[active_model_key]
             else:
                 transient_attempt = 1
 
-            # First and second transient failures:
-            # keep the current model assignment.
-            # Third transient failure or any permanent failure:
-            # end this model's test.
             ends_model_test = (
                 not is_transient or transient_attempt >= 3
             )
 
             _gateway_log(
                 "[ROTATION] "
-                f"model={model_key} "
+                f"model={active_model_key} "
                 f"error={error_type} "
                 f"transient_attempt={transient_attempt} "
                 f"success=False "
                 f"ends_model_test={ends_model_test}"
             )
 
-            
             _record_result(
-                model_key=model_key,
+                model_key=active_model_key,
                 input_chars=input_chars,
                 success=False,
                 error_type=error_type,
@@ -647,12 +613,10 @@ def consult_mt5(
                 ends_model_test=ends_model_test,
             )
 
-            # Fixed translation bots must return control to their worker
-            # after a permanent failure or the third transient failure.
             if consumer_id in FIXED_BOT_MODELS:
                 if not is_transient or transient_attempt >= 3:
                     raise RuntimeError(
-                        f"Fixed translation bot request failed "
+                        f"Translation bot request failed "
                         f"({error_type}): {exc}"
                     ) from exc
 
