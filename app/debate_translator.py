@@ -31,6 +31,12 @@ ACTIVE_BATCHES_ONLY = "ACTIVE_BATCHES_ONLY"
 DRAINED = "DRAINED"
 
 
+def _initial_bot_models(bot_ids):
+    return {
+        bot_id: FIXED_BOT_MODELS[bot_id]
+        for bot_id in bot_ids
+    }
+
 
 def _log_scheduler(message, bot_id="scheduler"):
     try:
@@ -599,9 +605,9 @@ class TranslationScheduler:
                 self.condition.wait()
 
 
-
 def _translate_one_batch(
-    job_id, batch, bot_id, glossary, storage_queue, batch_label
+    job_id, batch, bot_id, glossary, storage_queue,
+    batch_label, current_models,
 ):
     batch_id = make_batch_id(batch)
 
@@ -635,12 +641,14 @@ def _translate_one_batch(
             "MT5_REQUEST_STARTED",
         )
 
+        
         response = consult_mt5(
             inquiry={
                 "question": prompt,
                 "expected_part_ids": expected_ids,
             },
             consumer_id=bot_id,
+            model_key=current_models[bot_id],
         )
 
 
@@ -817,7 +825,10 @@ def _translate_one_batch(
 
 
 
-def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state):
+def _bot_worker(
+    job_id, bot_id, scheduler, glossary,
+    storage_queue, error_state, current_models,
+):
     while True:
         batch = None
 
@@ -847,6 +858,7 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
                 return
 
             
+            
             save_item = _translate_one_batch(
                 job_id,
                 batch,
@@ -854,6 +866,7 @@ def _bot_worker(job_id, bot_id, scheduler, glossary, storage_queue, error_state)
                 glossary,
                 storage_queue,
                 scheduler.batch_label(batch),
+                current_models,
             )
 
             # Validate the returned result before marking the batch complete.
@@ -951,7 +964,9 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
                 build_batch_translation_prompt,
                 fisher_stop_event,
             )
-
+            
+        current_models = _initial_bot_models(bot_ids)
+        
         workers = [
             threading.Thread(
                 target=_bot_worker,
@@ -962,6 +977,7 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
                     glossary,
                     storage_queue,
                     error_state,
+                    current_models,
                 ),
                 name=f"translation-{bot_id}",
                 daemon=False,
