@@ -716,15 +716,6 @@ def _translate_one_batch(
             )
             
         
-        if bot_id == "bot1":
-            print(
-                "[BOT1 RESPONSE DEBUG] "
-                f"length={len(answer)} "
-                f"finish_reason={response.get('finish_reason')!r} "
-                f"usage={response.get('usage')!r} "
-                f"first_500={answer[:500]!r} "
-                f"last_300={answer[-300:]!r}"
-            )
 
         ## status_match = status_matches[0]
         
@@ -866,6 +857,7 @@ def _translate_one_batch(
         f"{bot_id}: translation attempts exhausted."
     )
 
+
 def _wait_and_assign_fisher_model(
     bot_id,
     current_models,
@@ -895,19 +887,31 @@ def _wait_and_assign_fisher_model(
                         f"Invalid Fisher model status: {model_key}"
                     )
 
-                pool.pop(0)
-
                 current_state_models = (
                     state["current_model_by_consumer"]
                 )
 
-                # Release this bot's previous assignment.
+                # Release the bot's previous model.
                 previous_model_key = current_state_models.get(bot_id)
 
                 if previous_model_key is not None:
+                    previous_model = _find_model(
+                        catalog,
+                        previous_model_key,
+                    )
+
+                    if previous_model is not None:
+                        _initialize_model_fields(previous_model)
+
+                        if previous_model.get("test_status") == "in_progress":
+                            previous_model["test_status"] = "untested"
+
+                        elif previous_model.get("test_status") == "confirmed_in_progress":
+                            previous_model["test_status"] = "confirmed"
+
                     current_state_models[bot_id] = None
 
-                # Forcefully take the new model from its previous owner.
+                # Remove any stale ownership of the Fisher model.
                 for consumer_id, assigned_model in list(
                     current_state_models.items()
                 ):
@@ -917,9 +921,10 @@ def _wait_and_assign_fisher_model(
                     ):
                         current_state_models[consumer_id] = None
 
-                # Assign the Fisher model to this bot.
+                # Transfer the Fisher model to this bot.
+                pool.pop(0)
+
                 model["test_status"] = "in_progress"
-                # model["last_tested_at"] = None
                 model["failure_at"] = None
 
                 current_state_models[bot_id] = model_key
@@ -928,23 +933,25 @@ def _wait_and_assign_fisher_model(
                 _save_catalog(catalog)
                 _save_state(state)
 
-                # Keep the worker's local model assignment synchronized.
                 current_models[bot_id] = model_key
 
-                log_model_usage(
-                    consumer=bot_id,
-                    model=model_key,
-                    provider="scheduler",
-                    value=0,
-                    status_event="FISHER_MODEL_ASSIGNED",
-                )
+                try:
+                    log_model_usage(
+                        consumer=bot_id,
+                        model=model_key,
+                        provider="scheduler",
+                        value=0,
+                        status_event="FISHER_MODEL_ASSIGNED",
+                    )
+                except Exception:
+                    traceback.print_exc()
 
                 return model_key
 
-        # Do not hold a batch while waiting for Fisher.
         time.sleep(1)
 
     return None
+
 
 def _bot_worker(
     job_id, bot_id, scheduler, glossary,
