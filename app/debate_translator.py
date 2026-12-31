@@ -40,7 +40,6 @@ from app.mt5_thinker_room import (
     consult_mt5, FIXED_BOT_MODELS, start_translation_bots,
 )
 
-from app.gateway_logging import log_model_usage
 
 # Scheduler states
 INITIAL_DISTRIBUTION = "INITIAL_DISTRIBUTION"
@@ -56,16 +55,19 @@ def _initial_bot_models(bot_ids):
     }
 
 
-def _log_scheduler(message, bot_id="scheduler"):
-    try:
-        model_name = FIXED_BOT_MODELS.get(bot_id, bot_id)
 
-        log_model_usage(
-            consumer="scheduler",
-            model=model_name,
-            provider="scheduler",
-            value=0,
-            status_event=message,
+def _log_scheduler(
+    event,
+    bot_id,
+    source="scheduler",
+    model="-",
+):
+    try:
+        log_gateway_event(
+            event=event,
+            consumer=bot_id,
+            source=source,
+            model=model,
         )
     except Exception:
         traceback.print_exc()
@@ -204,7 +206,35 @@ def _initial_batch_assignment(batches, bot_ids):
 
     return assignments
 
+def _format_transferred_batch_ranges(moved, batch_labels):
+    numbers = sorted(
+        int(re.search(
+            r"(\d+)$",
+            batch_labels[make_batch_id(batch)],
+        ).group(1))
+        for batch in moved
+    )
 
+    if not numbers:
+        return "-"
+
+    ranges = []
+    start = previous = numbers[0]
+
+    for number in numbers[1:]:
+        if number == previous + 1:
+            previous = number
+            continue
+
+        ranges.append((start, previous))
+        start = previous = number
+
+    ranges.append((start, previous))
+
+    return ", ".join(
+        f"B-{start}->B-{end}"
+        for start, end in ranges
+    )
 class TranslationScheduler:
     """One locked state machine and FIFO service queue for all idle bots."""
 
@@ -235,6 +265,10 @@ class TranslationScheduler:
         }
         
 
+        _log_scheduler(
+                event=f"INIT-{len(owned)}",
+                bot_id=bot_id,
+            )
         
         for bot_id, owned in self.assignments.items():
             _log_scheduler(
@@ -355,9 +389,6 @@ class TranslationScheduler:
 ##
 
     
-    
-    
-
     def disable_and_release(self, bot_id, batch):
         batch_id = make_batch_id(batch)
         released = False
@@ -386,7 +417,6 @@ class TranslationScheduler:
                 self.assignments[bot_id].insert(0, batch)
                 released = True
     
-            # بات غیرفعال دیگر نباید در صف انتظار باقی بماند.
             if bot_id in self.waiting_set:
                 self.waiting_set.remove(bot_id)
                 self.waiting.remove(bot_id)
@@ -413,42 +443,24 @@ class TranslationScheduler:
                 "BATCH_RELEASED",
             )
     
-        batch_label = self.batch_labels[batch_id]
-    
-        if released:
-            message = (
-                f"{bot_id.upper()}: Disabled. "
-                f"Failed batch {batch_label} released."
-            )
-        elif remains_active:
-            message = (
-                f"{bot_id.upper()}: Disabled. "
-                f"Batch {batch_label} remains active with another bot."
-            )
-        elif completed:
-            message = (
-                f"{bot_id.upper()}: Disabled. "
-                f"Batch {batch_label} was already completed."
-            )
-        else:
-            message = (
-                f"{bot_id.upper()}: Disabled. "
-                f"Batch {batch_label} was not released."
-            )
-    
-        _log_scheduler(message, bot_id)
+        _log_scheduler(
+            event="DISABLED",
+            bot_id=bot_id,
+            source=self.batch_labels[batch_id],
+        )
    
+    
     def enable_bot(self, bot_id):
         with self.condition:
             if bot_id not in self.disabled_bots:
                 return False
-
+    
             self.disabled_bots.discard(bot_id)
             self.finished.discard(bot_id)
-
+    
             self._refresh_state_locked()
             self.condition.notify_all()
-
+    
         _queue_bot_event(
             self.storage_queue,
             self.job_id,
@@ -456,12 +468,12 @@ class TranslationScheduler:
             bot_id,
             "BOT_ENABLED",
         )
-
+    
         _log_scheduler(
-            f"{bot_id.upper()}: Enabled with a replacement model.",
-            bot_id,
+            event="ENABLED",
+            bot_id=bot_id,
         )
-
+    
         return True
 
     
@@ -482,36 +494,42 @@ class TranslationScheduler:
         return max(candidates, key=lambda x: (x[0], -x[1]))[2]
 
     
+    
     def _next_duplicate_locked(self, receiver_id):
         eligible = [
             (info["order_index"], batch_id, info)
             for batch_id, info in self.active_batches.items()
             if info["duplicate_assigned_to"] is None
             and info["active_attempts"]
-            and len(info["active_attempts"]) < 2   # <-- ADD THIS LINE
+            and len(info["active_attempts"]) < 2
         ]
+    
         if not eligible:
             return None
+    
         _, batch_id, info = min(eligible, key=lambda x: x[0])
-        # Reserve under the same lock: no second bot can claim it.
+    
         info["duplicate_assigned_to"] = receiver_id
         info["active_attempts"].add(receiver_id)
-        
+    
         self.duplicate_delivery[receiver_id] = info["batch"]
+    
         _queue_bot_event(
-            self.storage_queue, self.job_id, batch_id,
-            receiver_id, "BATCH_DUPLICATE_ASSIGNED",
-        )
-
-        
-        batch_label = self.batch_labels[batch_id]
-
-        _log_scheduler(
-            f"{batch_label}, owned by "
-            f"{info['original_owner'].upper()}, is now shared "
-            f"with {receiver_id.upper()}.",
+            self.storage_queue,
+            self.job_id,
+            batch_id,
             receiver_id,
+            "BATCH_DUPLICATE_ASSIGNED",
         )
+    
+        batch_label = self.batch_labels[batch_id]
+    
+        _log_scheduler(
+            event="SHARE",
+            bot_id=receiver_id,
+            source=batch_label,
+        )
+    
         return info["batch"]
     
     ##
@@ -570,10 +588,17 @@ class TranslationScheduler:
                     self.waiting.popleft()
                     self.waiting_set.discard(receiver_id)
     
-                    _log_scheduler(
-                        f"{len(moved)} batches transferred from "
-                        f"{source_id.upper()} to {receiver_id.upper()}.",
-                        receiver_id,
+                    
+                    transfer_ranges = _format_transferred_batch_ranges(
+                        moved,
+                        self.batch_labels,
+                    )
+                    
+                    log_gateway_event(
+                        event="TRANSFER",
+                        consumer=receiver_id,
+                        source=f"FROM-{source_id}:{len(moved)}",
+                        model=transfer_ranges,
                     )
     
                     self.condition.notify_all()
