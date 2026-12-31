@@ -151,7 +151,30 @@ def _get_fixed_bot_model(consumer_id: str) -> dict:
         "id": model_id,
     }
 
+def _get_model_from_key(model_key: str) -> dict:
+    interface, separator, model_id = str(model_key).partition(":")
 
+    if not separator or not interface or not model_id:
+        raise ValueError(f"Invalid model key: {model_key}")
+
+    if interface == ULTRA_INTERFACE:
+        model_id = normalize_ultra_model_id(model_id)
+
+        if not is_ultra_model(model_id):
+            raise ValueError(
+                f"Model is not registered as Ultra: {model_id}"
+            )
+
+        provider_name = ULTRA_TRANSPORT_PROVIDER
+    else:
+        provider_name = interface
+
+    return {
+        "key": model_key,
+        "provider": provider_name,
+        "id": model_id,
+    }
+    
 def _gateway_log(message: str) -> None:
     if GATEWAY_LOG_ENABLED:
         print(message)
@@ -361,10 +384,12 @@ def _record_result(
             f"[ROTATION] Could not record result: {exc}"
         )
 
+
 def consult_mt5(
     inquiry: dict,
     select_result: dict | None = None,
     consumer_id: str = "mt5",
+    model_key: str | None = None,
 ) -> dict:
 
     question = inquiry["question"].strip()
@@ -389,7 +414,10 @@ def consult_mt5(
     
     while True:
         
-        if consumer_id in FIXED_BOT_MODELS:
+        
+        if model_key is not None:
+            selected_model = _get_model_from_key(model_key)
+        elif consumer_id in FIXED_BOT_MODELS:
             selected_model = _get_fixed_bot_model(consumer_id)
         else:
             selected_model = select_next_model(consumer_id)
