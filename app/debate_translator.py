@@ -48,11 +48,50 @@ ACTIVE_BATCHES_ONLY = "ACTIVE_BATCHES_ONLY"
 DRAINED = "DRAINED"
 
 
-def _initial_bot_models(bot_ids):
-    return {
+def _initial_bot_models(bot_ids, job_id=None):
+    """
+    Register fixed model ownership at the beginning of a job.
+    Retired models are tracked per job.
+    """
+    current_models = {
         bot_id: FIXED_BOT_MODELS[bot_id]
         for bot_id in bot_ids
     }
+
+    with _ROTATION_LOCK:
+        catalog = _load_catalog()
+        state = _load_state()
+
+        current_state_models = state.setdefault(
+            "current_model_by_consumer", {}
+        )
+
+        for bot_id, model_key in current_models.items():
+            model = _find_model(catalog, model_key)
+
+            if model is None:
+                raise RuntimeError(
+                    f"Initial model not found: {model_key}"
+                )
+
+            _initialize_model_fields(model)
+
+            current_state_models[bot_id] = model_key
+
+            if model.get("test_status") != "confirmed":
+                model["test_status"] = "in_progress"
+
+        # Reset retirement history for this new job.
+        state["fisher_excluded_models"] = {
+            "job_id": str(job_id) if job_id is not None else None,
+            "models": [],
+        }
+
+        _save_catalog(catalog)
+        _save_state(state)
+
+    return current_models
+
 
 
 
