@@ -1,3 +1,4 @@
+
 import json
 from pathlib import Path
 
@@ -16,7 +17,7 @@ def scan(obj):
             provider = (
                 obj.get("provider")
                 or obj.get("interface")
-                or "نامشخص"
+                or "Unknown"
             )
 
             model = (
@@ -25,7 +26,7 @@ def scan(obj):
                 or obj.get("model_name")
                 or obj.get("name")
                 or obj.get("id")
-                or "نامشخص"
+                or "Unknown"
             )
 
             confirmed.append({
@@ -50,12 +51,12 @@ confirmed.sort(
     reverse=True
 )
 
-print(f"\nتعداد کل مدل‌های Confirmed: {len(confirmed)}\n")
+print(f"\nTotal Confirmed Models: {len(confirmed)}\n")
 
 for index, item in enumerate(confirmed, 1):
-    print(f"{index}. رابط: {item['provider']}")
-    print(f"   مدل: {item['model']}")
-    print(f"   درخواست موفق: {item['successful_requests']}")
-    print(f"   درخواست ناموفق: {item['failed_requests']}")
-    print(f"   کاراکتر طول عمر: {item['lifetime_chars']}")
+    print(f"{index}. Provider: {item['provider']}")
+    print(f"   Model: {item['model']}")
+    print(f"   Successful Requests: {item['successful_requests']}")
+    print(f"   Failed Requests: {item['failed_requests']}")
+    print(f"   Lifetime Characters: {item['lifetime_chars']}")
     print("-" * 60)

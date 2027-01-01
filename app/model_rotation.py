@@ -4,7 +4,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
+from functools import wraps
+from threading import RLock
 from app.config import load_config
 
 
@@ -28,10 +29,21 @@ ROTATION_GROUP_ORDER = [
     "confirmed_models",
 ]
 
-DEFAULT_TEST_INPUT_CHAR_LIMIT = 1_750_000
-CONFIRMED_MODEL_ENTRY_CHARS = 1_000
-CONFIRMED_MODEL_CHAR_LIMIT = 1_750_000
+DEFAULT_TEST_INPUT_CHAR_LIMIT = 5_750_000
+CONFIRMED_MODEL_ENTRY_CHARS = 2_000
+CONFIRMED_MODEL_CHAR_LIMIT = 5_750_000
 
+
+_ROTATION_LOCK = RLock()
+
+
+def _rotation_locked(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with _ROTATION_LOCK:
+            return func(*args, **kwargs)
+
+    return wrapper
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -96,6 +108,9 @@ def _load_state() -> dict[str, Any]:
     state.setdefault("confirmed_model_by_consumer", {})
     state.setdefault("confirmed_model_index_by_consumer", {})
 
+    state.setdefault("fisher_pool", [])
+
+    
     state.setdefault("next_provider_index", 0)
     state.setdefault("finished", False)
     state.setdefault(
@@ -112,7 +127,122 @@ def _load_state() -> dict[str, Any]:
 def _save_state(state: dict[str, Any]) -> None:
     _write_json(ROTATION_STATE_PATH, state)
 
+@_rotation_locked
+def get_fisher_pool_size() -> int:
+    """Return the current Fisher pool size safely."""
 
+    state = _load_state()
+    pool = state.get("fisher_pool", [])
+
+    if not isinstance(pool, list):
+        return 0
+
+    return len(pool)
+    
+@_rotation_locked
+def add_model_to_fisher_pool(
+    model_key: str,
+    consumer_id: str = "fisher",
+) -> bool:
+    """Atomically release a validated Fisher model into the pool."""
+
+    catalog = _load_catalog()
+    state = _load_state()
+
+    pool = state.setdefault("fisher_pool", [])
+
+    if not isinstance(pool, list):
+        pool = []
+        state["fisher_pool"] = pool
+
+    if model_key in pool:
+        return True
+
+    if len(pool) >= 3:
+        return False
+
+    if state["current_model_by_consumer"].get(consumer_id) != model_key:
+        return False
+
+    model = _find_model(catalog, model_key)
+
+    if model is None:
+        return False
+
+    _initialize_model_fields(model)
+
+    if model.get("test_status") not in {
+        "in_progress",
+        "confirmed_in_progress",
+    }:
+        return False
+
+    model["test_status"] = "fisher_pool"
+    model["failure_at"] = None
+
+    pool.append(model_key)
+    state["current_model_by_consumer"][consumer_id] = None
+
+    _save_catalog(catalog)
+    _save_state(state)
+
+    return True
+
+
+@_rotation_locked
+def transfer_fisher_model_to_bot(
+    bot_id: str,
+) -> dict[str, Any] | None:
+    """Atomically transfer one pooled model to a destination bot."""
+
+    if not str(bot_id).startswith("bot"):
+        raise ValueError("Invalid destination bot ID.")
+
+    catalog = _load_catalog()
+    state = _load_state()
+
+    pool = state.setdefault("fisher_pool", [])
+
+    if not isinstance(pool, list) or not pool:
+        return None
+
+    if len(pool) > 3:
+        raise RuntimeError("Fisher pool exceeds its maximum capacity.")
+
+    current_models = state["current_model_by_consumer"]
+
+    if current_models.get(bot_id):
+        return None
+
+    model_key = pool[0]
+    model = _find_model(catalog, model_key)
+
+    if model is None:
+        raise RuntimeError(
+            f"Fisher pool model not found: {model_key}"
+        )
+
+    _initialize_model_fields(model)
+
+    if model.get("test_status") != "fisher_pool":
+        raise RuntimeError(
+            f"Invalid Fisher pool status: {model_key}"
+        )
+
+    pool.pop(0)
+
+    model["test_status"] = "in_progress"
+    model["last_tested_at"] = _now()
+    model["failure_at"] = None
+
+    current_models[bot_id] = model_key
+    state["finished"] = False
+
+    _save_catalog(catalog)
+    _save_state(state)
+
+    return model
+    
 def _get_dynamic_provider_order() -> list[str]:
     """Return the ordered list of enabled providers from config.json.
 
@@ -457,7 +587,7 @@ def _select_ordinary_model(
     return None
 
 
-
+@_rotation_locked
 def select_next_model(consumer_id: str) -> dict[str, Any] | None:
     """
     Select the next model according to dynamic rotation order.
@@ -647,6 +777,7 @@ def select_next_model(consumer_id: str) -> dict[str, Any] | None:
     return None
 
 
+@_rotation_locked
 def record_request_result(
     model_key: str,
     input_chars: int,
@@ -656,8 +787,9 @@ def record_request_result(
     error_type: str | None = None,
     error_message: str | None = None,
     *,
-    consumer_id: str,  
+    consumer_id: str,
 ) -> dict[str, Any]:
+
     catalog = _load_catalog()
     state = _load_state()
 
@@ -672,11 +804,17 @@ def record_request_result(
     _initialize_model_fields(model)
 
     previous_status = model.get("test_status")
+    is_fixed_assignment = consumer_id[:3] == "bot"
+    
     was_confirmed_turn = previous_status == "confirmed_in_progress"
+
+    status_from = None
+    status_to = None
+    status_reason = None
 
     input_chars = max(0, int(input_chars))
     output_chars = max(0, int(output_chars))
-    
+
     if success:
         previous_chars = model.get("lifetime_chars") or 0
 
@@ -707,22 +845,58 @@ def record_request_result(
         int(model.get("lifetime_chars") or 0) >= test_limit
     )
 
-    test_finished = ends_model_test or reached_limit
-
-    if test_finished:
-        if int(model.get("lifetime_chars") or 0) >= CONFIRMED_MODEL_ENTRY_CHARS:
-            model["test_status"] = "confirmed"
-            model["failure_at"] = None
-        else:
-            model["test_status"] = "failed"
-            model["failure_at"] = _now()
-
-        if state["current_model_by_consumer"].get(consumer_id) == result_key:
-            state["current_model_by_consumer"][consumer_id] = None
     
+    test_finished = ends_model_test or reached_limit
+    
+    if is_fixed_assignment:
+        # Fixed bot models must remain reserved.
+        # Reset the usage counter when its limit is reached.
+        if reached_limit:
+            model["lifetime_chars"] = 0
+    
+        model["test_status"] = "in_progress"
+        model["failure_at"] = None
+    
+        test_finished = False
+        status_from = None
+        status_to = None
+        status_reason = None
+    
+    else:
+        if test_finished:
+    
+            status_from = {
+                "in_progress": "untested",
+                "confirmed_in_progress": "confirmed",
+            }.get(previous_status, previous_status)
+    
+            if (
+                int(model.get("lifetime_chars") or 0)
+                >= CONFIRMED_MODEL_ENTRY_CHARS
+            ):
+                model["test_status"] = "confirmed"
+                model["failure_at"] = None
+    
+                status_to = "confirmed"
+                status_reason = "OK"
+    
+            else:
+                model["test_status"] = "failed"
+                model["failure_at"] = _now()
+    
+                status_to = "failed"
+                status_reason = error_type or "LOW"
+    
+            if (
+                state["current_model_by_consumer"].get(consumer_id)
+                == result_key
+            ):
+                state["current_model_by_consumer"][consumer_id] = None
 
 
-    # Only ordinary model tests contribute to ordinary round completion.
+
+
+
     terminal_statuses = {"confirmed", "failed"}
 
     if (
@@ -740,16 +914,23 @@ def record_request_result(
     return {
         "model_key": result_key,
         "success": bool(success),
+        "test_finished": bool(test_finished),
+        "status_from": status_from,
+        "status_to": status_to,
+        "status_reason": status_reason,
         "lifetime_chars": model.get("lifetime_chars"),
         "successful_requests": model.get("successful_requests", 0),
         "failed_requests": model.get("failed_requests", 0),
         "output_chars": model.get("output_chars", 0),
         "test_status": model.get("test_status"),
-        "current_model_key": state["current_model_by_consumer"].get(consumer_id),
+        "current_model_key": state["current_model_by_consumer"].get(
+            consumer_id
+        ),
         "finished": state.get("finished", False),
     }
 
 
+@_rotation_locked
 def get_rotation_status() -> dict[str, Any]:
     catalog = _load_catalog()
     state = _load_state()
@@ -828,7 +1009,7 @@ def get_rotation_status() -> dict[str, Any]:
         "confirmed_turn_char_limit": CONFIRMED_MODEL_CHAR_LIMIT,
     }
 
-
+@_rotation_locked
 def set_test_input_char_limit(limit: int) -> dict[str, Any]:
     """Set the ordinary per-model successful-input character limit."""
     limit = int(limit)

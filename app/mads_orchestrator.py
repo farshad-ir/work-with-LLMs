@@ -1,4 +1,3 @@
-
 import json
 import re
 import time
@@ -20,6 +19,7 @@ from app.LLM_SELQ import run_llm_selq
 
 MAX_DEBATE_TURNS = 50
 MAX_TOOL_CALLS_PER_TURN = 10
+MAX_CRITIC_CONTROL_RETRIES = 1
 CONSUMER_ID = "mt5"
 
 # ============================================================
@@ -431,19 +431,75 @@ def _load_role_instructions(role):
     finally:
         conn.close()
 
+
+
+
+
+def _build_role_input(role):
+    role = role.upper()
+    conn = _connect()
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT prompt, role, trigger
+            FROM Human_Intervention
+            WHERE enabled = 1
+              AND (
+                    role IS NULL
+                    OR TRIM(role) = ''
+                    OR UPPER(TRIM(role)) = ?
+              )
+            ORDER BY id ASC
+            """,
+            (role,),
+        ).fetchall()
+
+        trigger_header = _load_system_instruction(
+            "MADS_HUMAN_TRIGGER_HEADER"
+        )
+
+        role_input = []
+
+        for row in rows:
+            prompt = str(row["prompt"] or "").strip()
+            trigger = str(row["trigger"] or "").strip()
+
+            if not prompt:
+                continue
+
+            if not str(row["role"] or "").strip():
+                label = "GENERAL"
+            else:
+                label = "ROLE_INSTRUCTION"
+
+            item = f"{label}: {prompt}"
+
+            if trigger:
+                item += "\n" + trigger_header + "\n" + trigger
+
+            role_input.append(item)
+
+    finally:
+        conn.close()
+
+    for event in _load_debate():
+        if (
+            event["event_type"] == "MESSAGE"
+            and event["role"] in ("CRITIC", "BUYER", "SELLER")
+        ):
+            role_input.append(
+                f'{event["role"]}: {event["content"]}'
+            )
+
+    return role_input
+
+
 # ============================================================
 # Role prompts
 # ============================================================
 def _build_system_prompt(role, instruction=None):
     role = role.upper()
-
-    instructions = _load_role_instructions(role)
-
-    if not instructions:
-        raise RuntimeError(
-            f"No enabled Human_Intervention prompt found "
-            f"for role {role}."
-        )
 
     sections = [
         _load_system_instruction(
@@ -453,8 +509,6 @@ def _build_system_prompt(role, instruction=None):
         _load_system_instruction(
             "MADS_COMMON"
         ),
-
-        "\n\n---\n\n".join(instructions),
     ]
 
     if instruction:
@@ -480,8 +534,6 @@ def _build_system_prompt(role, instruction=None):
     return "\n\n".join(sections)
 
 
-
-
 def _load_system_instruction(name):
     conn = _connect()
 
@@ -497,14 +549,14 @@ def _load_system_instruction(name):
         ).fetchone()
 
         if row is None:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 f"Enabled System_Instructions record not found: {name}"
             )
 
         instruction = str(row["instruction"] or "").strip()
 
         if not instruction:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 f"System instruction is empty: {name}"
             )
 
@@ -706,12 +758,12 @@ def _get_provider_config(provider_name):
     )
 
 
-def _call_model(messages, tools):
+def _call_model(messages, tools, tool_choice="auto"):
     while True:
         selected_model = select_next_model(CONSUMER_ID)
 
         if selected_model is None:
-            raise RuntimeError(
+            runTimeErrorCollector(
                 "No model is currently available for MADS."
             )
 
@@ -730,7 +782,7 @@ def _call_model(messages, tools):
             "model": model_id,
             "messages": messages,
             "tools": tools,
-            "tool_choice": "auto",
+            "tool_choice": tool_choice,
             "stream": False,
         }
 
@@ -764,10 +816,32 @@ def _call_model(messages, tools):
 
 
             
+            prompt_for_debate = []
+            
+            for msg in messages:
+                if msg.get("role") == "tool":
+                    try:
+                        tool_result = json.loads(msg.get("content", "{}"))
+            
+                        if "llm_selq" in tool_result:
+                            prompt_for_debate.append({
+                                **msg,
+                                "content": _json(
+                                    _summarize_selq(tool_result)
+                                ),
+                            })
+                        else:
+                            prompt_for_debate.append(msg)
+            
+                    except (json.JSONDecodeError, TypeError):
+                        prompt_for_debate.append(msg)
+                else:
+                    prompt_for_debate.append(msg)
+            
             _append_debate(
                 role="SYSTEM",
                 event_type="PROMPT",
-                content=_json(messages),
+                content=_json(prompt_for_debate),
                 model=model_id,
             )
 
@@ -843,8 +917,6 @@ def _summarize_selq(result):
     for key, value in data.items():
         if isinstance(value, list):
             summary[key] = len(value)
-        else:
-            summary[key] = 1
 
     return summary
 
@@ -1066,31 +1138,39 @@ def _run_role_turn(role, instruction=None, debate_context=None):
         instruction=instruction,
     )
 
-    transcript = _build_transcript()
-
+    role_input = _build_role_input(role)
+    
     messages = [
+        {"role": "system", "content": system_prompt},
         {
-            "role": "system",
-            "content": system_prompt,
+            "role": "user",
+            "content": _json(role_input),
         },
-            {
-                "role": "user",
-                "content": (
-                    _load_system_instruction("MADS_HISTORY_HEADER")
-                    + "\n\n"
-                    + transcript
-                ),
-            },
     ]
 
     tools = _build_tool_definitions(role)
 
     tool_call_count = 0
-
+    critic_control_retry_count = 0
+    
     while True:
+        tool_choice = "auto"
+        
+        if (
+            role == "CRITIC"
+            and critic_control_retry_count > 0
+        ):
+            tool_choice = {
+                "type": "function",
+                "function": {
+                    "name": "MADS-CONTROL",
+                },
+            }
+        
         assistant_message, model_id = _call_model(
             messages=messages,
             tools=tools,
+            tool_choice=tool_choice,
         )
 
         content = assistant_message.get("content")
@@ -1105,7 +1185,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             ]
 
             if control_calls and len(tool_calls) != 1:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     "CRITIC must call MADS-CONTROL alone, "
                     "without other tool calls in the same response."
                 )
@@ -1118,15 +1198,47 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                 model=model_id,
             )
 
+
         if not tool_calls:
             if role == "CRITIC":
-                raise RuntimeError(
-                    "CRITIC did not call MADS-CONTROL. "
+
+                if (
+                    critic_control_retry_count
+                    < MAX_CRITIC_CONTROL_RETRIES
+                ):
+                    retry_instruction = _load_system_instruction(
+                        "MADS_CRITIC_RETRY_EVENT"
+                    )
+
+                    critic_control_retry_count += 1
+
+                    # Preserve CRITIC's previous text response.
+                    messages.append(assistant_message)
+
+                    # Ask CRITIC to submit the same decision
+                    # through an actual MADS-CONTROL tool call.
+                    messages.append({
+                        "role": "user",
+                        "content": retry_instruction,
+                    })
+
+                    _append_debate(
+                        role="SYSTEM",
+                        event_type="MESSAGE",
+                        content=retry_instruction,
+                        model=model_id,
+                    )
+
+                    continue
+
+                runTimeErrorCollector(
+                    "CRITIC did not call MADS-CONTROL after "
+                    f"{MAX_CRITIC_CONTROL_RETRIES} corrective retry. "
                     "The debate cannot continue safely."
                 )
 
             if not content:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     f"{role} returned neither text nor tool calls."
                 )
 
@@ -1134,13 +1246,14 @@ def _run_role_turn(role, instruction=None, debate_context=None):
             # CRITIC is automatically activated again.
             return "CRITIC"
 
+
         messages.append(assistant_message)
 
         for tool_call in tool_calls:
             tool_call_count += 1
 
             if tool_call_count > MAX_TOOL_CALLS_PER_TURN:
-                raise RuntimeError(
+                runTimeErrorCollector(
                     f"{role} exceeded the tool-call limit."
                 )
 
@@ -1166,6 +1279,7 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                         "Tool arguments must be a JSON object."
                     )
 
+                
             except Exception as exc:
                 error_result = {
                     "success": False,
@@ -1301,7 +1415,11 @@ def _run_role_turn(role, instruction=None, debate_context=None):
                         ),
                         model=model_id,
                     )
+                    
+                except MADSExecutionError:
+                    raise
 
+                
                 except Exception as exc:
                     error_result = {
                         "success": False,
@@ -1449,9 +1567,15 @@ def run_mads_debate(max_turns=MAX_DEBATE_TURNS):
         ).format(MAX_TURNS=max_turns),
     )
 
-    raise RuntimeError(
+    runTimeErrorCollector(
         f"MADS reached the maximum turn limit: {max_turns}."
     )
 
-    
+
+class MADSExecutionError(Exception):
+    pass
+
+
+def runTimeErrorCollector(message):
+    raise MADSExecutionError(str(message))
 

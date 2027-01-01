@@ -20,6 +20,8 @@ LARGE_CATALOG_PATH = DATA_DIR / "large_catalog.json"
 
 # اطلاعاتی که با Refresh ارائه‌دهندگان باید حفظ شوند.
 PRESERVED_MODEL_FIELDS = (
+    "fixed_assignment",
+    "fixed_assignment_bot",
     "lifetime_chars",
     "successful_requests",
     "failed_requests",

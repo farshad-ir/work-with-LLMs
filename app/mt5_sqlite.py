@@ -765,3 +765,114 @@ def execute_command(payload, execution_id=None):
             "command": command,
             "error": str(exc),
         }
+
+
+def execute_commands_atomic(operations, execution_id):
+    """
+    Execute a list of SQLite operations in one transaction.
+
+    If any operation fails, all changes in the batch are rolled back.
+    Successful batches are protected by one idempotency key.
+    """
+
+    if not isinstance(operations, list) or not operations:
+        return {
+            "success": False,
+            "command": "CHART-INIT",
+            "error": "operations must be a non-empty array.",
+        }
+
+    if not isinstance(execution_id, str) or not execution_id.strip():
+        return {
+            "success": False,
+            "command": "CHART-INIT",
+            "error": "execution_id must be a non-empty string.",
+        }
+
+    handlers = {
+        "MAKE": _make,
+        "INSR": _insert,
+        "INSR-IGNORE": lambda payload, conn=None: _insert(
+            payload,
+            conn=conn,
+            ignore_conflicts=True,
+        ),
+        "SELA": _select_all,
+        "LIST-TABL": lambda payload, conn=None: _list_tables(conn=conn),
+    }
+
+    try:
+        with _connect() as conn:
+            _ensure_operation_table(conn)
+
+            # Check whether this batch has already been executed.
+            existing = conn.execute(
+                """
+                SELECT command, result_json
+                FROM mt5_operation_results
+                WHERE execution_id = ?
+                """,
+                (execution_id,),
+            ).fetchone()
+
+            if existing is not None:
+                if existing["command"] != "CHART-INIT-ATOMIC":
+                    raise ValueError(
+                        "execution_id already exists for another command."
+                    )
+
+                return json.loads(existing["result_json"])
+
+            results = []
+
+            # Execute every operation using the SAME connection.
+            for index, operation in enumerate(operations):
+
+                if not isinstance(operation, dict):
+                    raise ValueError(
+                        f"Operation {index} must be an object."
+                    )
+
+                command = str(
+                    operation.get("command", "")
+                ).upper()
+
+                handler = handlers.get(command)
+
+                if handler is None:
+                    raise ValueError(
+                        f"Unsupported command in operation {index}: {command}"
+                    )
+
+                result = handler(operation, conn=conn)
+
+                results.append({
+                    "index": index,
+                    "success": True,
+                    "command": command,
+                    "result": result,
+                })
+
+            response = {
+                "success": True,
+                "command": "CHART-INIT",
+                "operations": results,
+            }
+
+            # Record the successful batch in the SAME transaction.
+            _record_operation(
+                conn,
+                execution_id,
+                "CHART-INIT-ATOMIC",
+                response,
+            )
+
+            return response
+
+    except (ValueError, sqlite3.Error) as exc:
+        return {
+            "success": False,
+            "command": "CHART-INIT",
+            "error": str(exc),
+        }
+

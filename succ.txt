@@ -1,0 +1,4 @@
+llm7io:gemma4:31b
+llm7io:mistral-Nemo-Instruct-2407
+agnes:agnes-3.0-flash
+ultra:poolside/laguna-xs-2.1

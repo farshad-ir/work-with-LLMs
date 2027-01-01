@@ -42,13 +42,23 @@ from app.mt5_delivery import (
     init_mt5_delivery_db,
     register_mt5_request,
     process_mt5_request,
-    recover_mt5_requests,
     get_mt5_response,
     acknowledge_mt5_response,
     RequestConflictError, 
     cancel_mt5_request,
 )
 from app.mt5_sqlite import execute_command
+
+RESUME_TEST_MESSAGES = [
+    "We received the RESUME command.",
+    "Some translation workers are still running.",
+    "The Gate is closed. Waiting for all active workers to drain.",
+    "All workers have drained successfully.",
+    "Resume was successful. (SIMULATION ONLY)",
+    "Resume failed. Please try again later. (SIMULATION ONLY)",
+]
+
+_resume_test_counter = 0
 
 GATEWAY_LOG_ENABLED = os.getenv(
     "GATEWAY_LOG_ENABLED", "false"
@@ -567,9 +577,6 @@ TEMPLATES_DIR = BASE_DIR / "templates"
 async def lifespan(app: FastAPI):
     init_mt5_delivery_db()
 
-    recovery_results = recover_mt5_requests()
-    _gateway_log("[MT5 RECOVERY]", recovery_results)
-
     yield
 
 
@@ -788,7 +795,8 @@ async def mt5_poll(
     version: int = 1,
     response_id: str | None = None,
 ):
-
+    global _resume_test_counter
+    
     if protocol != "mt5-gateway" or version != 1:
         return JSONResponse(
             status_code=400,
@@ -797,8 +805,44 @@ async def mt5_poll(
         )
 
     action = action.strip().upper()
-    # عملیات CANCEL از همین GET
     
+    # عملیات RESUME برای دریافت فرمان ترجمه
+    if action == "RESUME":
+
+        if not request_id or not request_id.strip():
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "success": False,
+                    "action": "RESUME",
+                    "error": "request_id is required.",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        
+        
+        _resume_test_counter = (
+            _resume_test_counter % len(RESUME_TEST_MESSAGES)
+        ) + 1
+        
+        message = RESUME_TEST_MESSAGES[_resume_test_counter - 1]
+        
+        return JSONResponse(
+            status_code=200,
+            content={
+                "success": True,
+                "action": "RESUME",
+                "status": "RESUME_TEST",
+                "step": _resume_test_counter,
+                "total_steps": len(RESUME_TEST_MESSAGES),
+                "message": message,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    
+    # عملیات CANCEL از همین GET
     if action == "CANCEL":
 
         if not request_id or not request_id.strip():

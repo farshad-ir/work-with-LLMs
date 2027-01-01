@@ -1,16 +1,23 @@
 import argparse
 import json
 import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
 
 import httpx
 
+
+ROOT = Path(__file__).resolve().parent.parent
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
 from app.config import load_config, save_config
 from app.thinker_room import rebuild_large_catalog
 
 
-ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.json"
 
 
