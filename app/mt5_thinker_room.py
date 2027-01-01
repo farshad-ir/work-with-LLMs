@@ -19,6 +19,7 @@ from app.model_rotation import (
     _save_catalog,
     _save_state,
     _find_model,
+    _ROTATION_LOCK,
     _initialize_model_fields,
 )
 
@@ -45,10 +46,9 @@ FIXED_BOT_MODELS = {
 
 _FIXED_BOT_MODELS_LOCK = threading.Lock()
 
-
 def start_translation_bots() -> int:
 
-    with _FIXED_BOT_MODELS_LOCK:
+    with _FIXED_BOT_MODELS_LOCK, _ROTATION_LOCK:
         catalog = _load_catalog()
         state = _load_state()
 
@@ -68,51 +68,91 @@ def start_translation_bots() -> int:
 
             selected_models[bot_id] = model
 
-        available_bots = []
-        changed = False
+        target_model_keys = set(FIXED_BOT_MODELS.values())
+        models_to_release = set()
 
-        for bot_id, model_key in FIXED_BOT_MODELS.items():
+        # Remove fixed target models from Fisher Pool.
+        # These models must belong exclusively to their fixed bots.
+        fisher_pool = state.setdefault("fisher_pool", [])
 
-            # Skip if this bot already owns its configured model.
-            if current_models.get(bot_id) == model_key:
-                available_bots.append(bot_id)
+        state["fisher_pool"] = [
+            model_key
+            for model_key in fisher_pool
+            if model_key not in target_model_keys
+        ]
+
+        # First pass:
+        # Release previous assignments and remove displaced owners.
+        for consumer_id, assigned_model in list(
+            current_models.items()
+        ):
+            if not assigned_model:
                 continue
 
-            # Release this bot's previous model assignment.
-            previous_model_key = current_models.get(bot_id)
+            desired_model = FIXED_BOT_MODELS.get(consumer_id)
 
-            if previous_model_key is not None:
-                current_models[bot_id] = None
+            # This consumer already owns its configured fixed model.
+            if desired_model == assigned_model:
+                continue
 
-            # Remove only references to this target model.
-            for consumer_id, assigned_model in list(
-                current_models.items()
+            # Release:
+            # 1. Previous models of fixed bots.
+            # 2. Fixed target models currently owned by other consumers.
+            if (
+                consumer_id in FIXED_BOT_MODELS
+                or assigned_model in target_model_keys
             ):
-                if (
-                    consumer_id != bot_id
-                    and assigned_model == model_key
-                ):
-                    current_models[consumer_id] = None
+                current_models[consumer_id] = None
 
+                # A target model is not returned to untested:
+                # it will immediately be assigned to its fixed bot.
+                if assigned_model not in target_model_keys:
+                    models_to_release.add(assigned_model)
+
+        # Do not release a model if another consumer still owns it.
+        still_owned = {
+            model_key
+            for model_key in current_models.values()
+            if model_key
+        }
+
+        models_to_release -= still_owned
+
+        # Return released models to the ordinary rotation.
+        for model_key in models_to_release:
+            model = _find_model(catalog, model_key)
+
+            if model is None:
+                continue
+
+            _initialize_model_fields(model)
+            model["test_status"] = "untested"
+            model["failure_at"] = None
+
+        # Second pass:
+        # Assign the six fixed models to their configured bots.
+        available_bots = []
+
+        for bot_id, model_key in FIXED_BOT_MODELS.items():
             model = selected_models[bot_id]
+
             _initialize_model_fields(model)
 
-            # Assign the fixed model to this bot.
             model["test_status"] = "in_progress"
-            current_models[bot_id] = model_key
+            model["failure_at"] = None
 
-            changed = True
+            current_models[bot_id] = model_key
             available_bots.append(bot_id)
 
-        # Save both files after all bot assignments are completed.
-        if changed:
-            _save_catalog(catalog)
-            _save_state(state)
+        # Save the catalog and ownership state together
+        # while holding the rotation lock.
+        _save_catalog(catalog)
+        _save_state(state)
 
-        # Wait only after saving is complete.
         time.sleep(1)
 
         return len(available_bots)
+
 
 
 
