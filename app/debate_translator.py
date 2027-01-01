@@ -1248,9 +1248,8 @@ def _fisher_worker(
 
     while is_job_active(job_id):
 
+        # Do not take another batch while the pool is full.
         if get_fisher_pool_size() >= 3:
-            # اگر دیگر هیچ Batch آزاد یا فعالی وجود ندارد،
-            # Fisher هم باید خارج شود.
             with scheduler.condition:
                 if scheduler.state == DRAINED:
                     return
@@ -1258,6 +1257,7 @@ def _fisher_worker(
             time.sleep(1)
             continue
 
+        # Acquire one batch.
         with scheduler.condition:
             if scheduler.assignments[consumer_id]:
                 batch = scheduler.assignments[consumer_id].pop(0)
@@ -1279,209 +1279,276 @@ def _fisher_worker(
 
             batch = assigned
 
-        model_key = None
-        prompt_chars = 0
-        last_answer = ""
-        accepted = False
+        batch_completed = False
 
-        try:
-            if not is_job_active(job_id):
-                scheduler.finish_attempt(consumer_id, batch)
-                return
+        # Keep ownership of this batch until translation succeeds.
+        while is_job_active(job_id) and not batch_completed:
 
             model = select_next_model(consumer_id)
 
+            # No model is currently available.
+            # Keep the batch and retry later.
             if model is None:
-                scheduler.disable_and_release(
-                    consumer_id,
-                    batch,
-                )
-                scheduler.enable_bot(consumer_id)
                 time.sleep(1)
                 continue
 
             model_key = str(model["key"])
+            prompt_chars = 0
+            last_answer = ""
+            result_recorded = False
 
-            _, model_id, base_url, api_key = (
-                _get_model_connection(model)
-            )
-
-            started_at = time.monotonic()
-
-            _send_request(
-                model_id,
-                base_url,
-                api_key,
-                speed_test_prompt,
-                timeout_seconds=180.0,
-            )
-
-            elapsed = time.monotonic() - started_at
-
-            if elapsed >= 20:
-                raise RuntimeError(
-                    f"Fisher speed test too slow: {elapsed:.1f}s"
+            try:
+                _, model_id, base_url, api_key = (
+                    _get_model_connection(model)
                 )
 
-            prompt = build_batch_translation_prompt(
-                batch,
-                glossary=glossary,
-            )
-            prompt_chars = len(prompt)
+                # Speed test.
+                started_at = time.monotonic()
 
-            def request_translation():
-                nonlocal last_answer
-
-                answer = _send_request(
+                _send_request(
                     model_id,
                     base_url,
                     api_key,
-                    prompt,
+                    speed_test_prompt,
                     timeout_seconds=180.0,
                 )
 
-                last_answer = answer
+                elapsed = time.monotonic() - started_at
 
-                return {
-                    "success": True,
-                    "answer": answer,
-                    "model_key": model_key,
-                }
+                if elapsed >= 20:
+                    raise RuntimeError(
+                        f"Fisher speed test too slow: "
+                        f"{elapsed:.1f}s"
+                    )
 
-            save_item = _translate_one_batch(
-                job_id,
-                batch,
-                consumer_id,
-                glossary,
-                storage_queue,
-                scheduler.batch_label(batch),
-                {consumer_id: model_key},
-                response_override=request_translation,
-            )
+                # Prepare the actual batch translation.
+                prompt = build_batch_translation_prompt(
+                    batch,
+                    glossary=glossary,
+                )
 
-            record_request_result(
-                model_key=model_key,
-                input_chars=prompt_chars,
-                output_chars=len(last_answer),
-                success=True,
-                consumer_id=consumer_id,
-            )
+                prompt_chars = len(prompt)
 
-            accepted = scheduler.finish_attempt(
-                consumer_id,
-                batch,
-                successful=True,
-            )
+                def request_translation():
+                    nonlocal last_answer
 
-            if not accepted:
+                    answer = _send_request(
+                        model_id,
+                        base_url,
+                        api_key,
+                        prompt,
+                        timeout_seconds=180.0,
+                    )
+
+                    last_answer = answer
+
+                    return {
+                        "success": True,
+                        "answer": answer,
+                        "model_key": model_key,
+                    }
+
+                save_item = _translate_one_batch(
+                    job_id,
+                    batch,
+                    consumer_id,
+                    glossary,
+                    storage_queue,
+                    scheduler.batch_label(batch),
+                    {consumer_id: model_key},
+                    response_override=request_translation,
+                )
+
+                # Record successful model usage.
+                record_request_result(
+                    model_key=model_key,
+                    input_chars=prompt_chars,
+                    output_chars=len(last_answer),
+                    success=True,
+                    consumer_id=consumer_id,
+                )
+
+                result_recorded = True
+
+                # Accept the batch exactly once.
+                accepted = scheduler.finish_attempt(
+                    consumer_id,
+                    batch,
+                    successful=True,
+                )
+
+                if not accepted:
+                    _queue_bot_event(
+                        storage_queue,
+                        job_id,
+                        make_batch_id(batch),
+                        consumer_id,
+                        "BATCH_DUPLICATE_RESULT_IGNORED",
+                    )
+                    batch_completed = True
+                    break
+
+                # From this point onward, the batch must never
+                # be released or translated again.
+                batch_completed = True
+
+                storage_queue.put(save_item)
+
                 _queue_bot_event(
                     storage_queue,
                     job_id,
                     make_batch_id(batch),
                     consumer_id,
-                    "BATCH_DUPLICATE_RESULT_IGNORED",
+                    "BATCH_TRANSLATION_ACCEPTED",
                 )
-                continue
 
-            # از این نقطه Batch تکمیل شده است.
-            # خطاهای بعدی نباید باعث آزادسازی مجدد آن شوند.
-            storage_queue.put(save_item)
+                # Publish the successful model into Fisher Pool.
+                # If the pool is full, wait without reprocessing
+                # the completed batch.
+                while is_job_active(job_id):
 
-            try:
-                with _ROTATION_LOCK:
-                    state = _load_state()
-                    retirement = state.get(
-                        "fisher_excluded_models",
-                        {},
-                    )
-
-                    excluded = (
-                        retirement.get("models", {})
-                        if retirement.get("job_id") == str(job_id)
-                        else {}
-                    )
-
-                    if model_key not in excluded:
-                        add_model_to_fisher_pool(model_key)
-                    else:
-                        catalog = _load_catalog()
+                    with _ROTATION_LOCK:
                         state = _load_state()
 
-                        model_record = _find_model(
-                            catalog,
-                            model_key,
-                        )
-
-                        if model_record is not None:
-                            _initialize_model_fields(model_record)
-                            model_record["test_status"] = "job_retired"
-
-                        current_by_consumer = state.setdefault(
-                            "current_model_by_consumer",
+                        retirement = state.get(
+                            "fisher_excluded_models",
                             {},
                         )
 
-                        if (
-                            current_by_consumer.get(consumer_id)
-                            == model_key
-                        ):
-                            current_by_consumer[consumer_id] = None
+                        excluded = (
+                            retirement.get("models", {})
+                            if retirement.get("job_id") == str(job_id)
+                            else {}
+                        )
 
-                        _save_catalog(catalog)
-                        _save_state(state)
+                        if model_key in excluded:
+                            catalog = _load_catalog()
+                            state = _load_state()
 
-            except Exception:
-                traceback.print_exc()
+                            model_record = _find_model(
+                                catalog,
+                                model_key,
+                            )
 
-            _queue_bot_event(
-                storage_queue,
-                job_id,
-                make_batch_id(batch),
-                consumer_id,
-                "BATCH_TRANSLATION_ACCEPTED",
-            )
+                            if model_record is not None:
+                                _initialize_model_fields(
+                                    model_record
+                                )
+                                model_record["test_status"] = (
+                                    "job_retired"
+                                )
 
-        except Exception as exc:
-            # اگر Batch قبلاً پذیرفته شده باشد،
-            # هرگز آن را آزاد نکن.
-            if accepted:
+                            current_by_consumer = state.setdefault(
+                                "current_model_by_consumer",
+                                {},
+                            )
+
+                            if (
+                                current_by_consumer.get(consumer_id)
+                                == model_key
+                            ):
+                                current_by_consumer[consumer_id] = None
+
+                            _save_catalog(catalog)
+                            _save_state(state)
+
+                            break
+
+                        added = add_model_to_fisher_pool(
+                            model_key,
+                            consumer_id=consumer_id,
+                        )
+
+                        if added:
+                            break
+
+                        # A failed add is only considered temporary
+                        # when the pool is actually full.
+                        state = _load_state()
+                        pool = state.get("fisher_pool", [])
+                        current_owner = state.get(
+                            "current_model_by_consumer",
+                            {},
+                        ).get(consumer_id)
+
+                        if model_key in pool:
+                            break
+
+                        if current_owner != model_key:
+                            raise RuntimeError(
+                                "Fisher model ownership changed "
+                                f"unexpectedly: {model_key}"
+                            )
+
+                        if len(pool) < 3:
+                            raise RuntimeError(
+                                "Could not add Fisher model to pool "
+                                "although pool has free capacity: "
+                                f"{model_key}"
+                            )
+
+                    time.sleep(1)
+
+                break
+
+            except Exception as exc:
+
                 _increment_error(error_state)
+
+                print(
+                    "[FISHER MODEL ERROR] "
+                    f"model={model_key} "
+                    f"batch={scheduler.batch_label(batch)}"
+                )
                 traceback.print_exc()
+
+                # If the batch has already been accepted,
+                # never release or retry its translation.
+                if batch_completed:
+                    break
+
+                # Record this model failure and move to another
+                # model while keeping the same batch.
+                if model_key and not result_recorded:
+                    try:
+                        record_request_result(
+                            model_key=model_key,
+                            input_chars=prompt_chars,
+                            success=False,
+                            ends_model_test=True,
+                            error_type=type(exc).__name__,
+                            error_message=str(exc)[:500],
+                            consumer_id=consumer_id,
+                        )
+                    except Exception:
+                        traceback.print_exc()
+                        raise RuntimeError(
+                            "Could not record Fisher model failure: "
+                            f"{model_key}"
+                        ) from exc
+
+                _queue_bot_event(
+                    storage_queue,
+                    job_id,
+                    make_batch_id(batch),
+                    consumer_id,
+                    "FISHER_MODEL_REJECTED",
+                )
+
+                # Do not disable Fisher.
+                # Do not release its batch.
+                # Try the next model.
                 continue
 
-            _increment_error(error_state)
-            traceback.print_exc()
+        if not is_job_active(job_id):
+            if not batch_completed:
+                scheduler.finish_attempt(
+                    consumer_id,
+                    batch,
+                    successful=False,
+                )
+            return
 
-            if model_key:
-                try:
-                    record_request_result(
-                        model_key=model_key,
-                        input_chars=prompt_chars,
-                        success=False,
-                        ends_model_test=True,
-                        error_type=type(exc).__name__,
-                        error_message=str(exc)[:500],
-                        consumer_id=consumer_id,
-                    )
-                except Exception:
-                    traceback.print_exc()
-
-            scheduler.disable_and_release(
-                consumer_id,
-                batch,
-            )
-
-            scheduler.enable_bot(consumer_id)
-
-            _queue_bot_event(
-                storage_queue,
-                job_id,
-                make_batch_id(batch),
-                consumer_id,
-                "BATCH_FAILED",
-            )
-
-            continue
 
 
 def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=None ):
