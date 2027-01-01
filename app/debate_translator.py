@@ -707,7 +707,6 @@ class TranslationScheduler:
             for index, bot in enumerate(self.bot_ids)
             if (
                 bot != receiver_id
-                and bot not in self.disabled_bots
                 and self.assignments[bot]
             )
         ]
