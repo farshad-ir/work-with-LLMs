@@ -753,6 +753,7 @@ class TranslationScheduler:
             event="SHARE",
             bot_id=receiver_id,
             source=batch_label,
+            model=f"Orig-{info['original_owner']}",
         )
     
         return info["batch"]
@@ -1785,7 +1786,14 @@ def _translation_child_entry(job_id, connection):
 
         result["translation_errors"] = total_errors
         result["remaining_segments"] = after_count
-
+        
+        _log_scheduler(
+            event="CYCLE-FINISHED",
+            bot_id="translator",
+            source=job_id,
+            model=f"remaining={result.get('remaining_segments', 0)}",
+        )
+        
         connection.send(result)
 
     except Exception as exc:
