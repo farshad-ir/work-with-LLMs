@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+import os
 import multiprocessing
 import json
 import re
@@ -1696,15 +1696,18 @@ def _run_translation_cycle(job_id, batches, bot_ids, glossary, fisher_segment=No
         for worker in workers:
             worker.start()
 
-        for worker in workers:
-            worker.join()
+        # Wait only until every segment has a terminal database status.
+        while get_pending_translation_segments(job_id):
+            time.sleep(0.5)
+            
+
 
     finally:
-        # All workers have stopped before restoring model statuses.
+        # Wait only for Storage to finish processing queued database work.
+        # Do not wait for bot/Fisher workers; they may still be in HTTP requests.
         storage_queue.join()
 
-        _restore_job_retired_models(job_id)
-
+        # Stop the Storage worker cleanly.
         storage_queue.put(None)
         storage_queue.join()
         storage_thread.join()
