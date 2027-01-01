@@ -250,11 +250,13 @@ def _queue_bot_event(storage_queue, job_id, batch_id, bot_id, event):
         "type": "bot_event", "job_id": job_id,
         "batch_id": batch_id, "bot_id": bot_id, "event": event,
     })
-
+    
 
 def _storage_worker(job_id, storage_queue, error_state):
     while True:
         item = storage_queue.get()
+        stage = "DEQUEUE"
+
         try:
             if item is None:
                 return
@@ -277,7 +279,31 @@ def _storage_worker(job_id, storage_queue, error_state):
                 saved = 0
                 rejected = 0
 
-                for part_id, translated_text in item["translations"]:
+                batch_id = item["batch_id"]
+                batch_label = item.get("batch_label", batch_id)
+                translations = item["translations"]
+
+                _log_scheduler(
+                    event="ST-DEQUEUE",
+                    bot_id="storage",
+                    source=batch_label,
+                    model=f"q={storage_queue.qsize()}",
+                )
+
+                _log_scheduler(
+                    event="ST-START",
+                    bot_id="storage",
+                    source=batch_label,
+                    model=(
+                        f"q={storage_queue.qsize()} "
+                        f"segments={len(translations)}"
+                    ),
+                )
+
+                stage = "SAVE"
+                save_started = time.monotonic()
+
+                for part_id, translated_text in translations:
                     if save_translated_segment(
                         job_id=job_id,
                         part_id=part_id,
@@ -288,11 +314,21 @@ def _storage_worker(job_id, storage_queue, error_state):
                     else:
                         rejected += 1
 
-                # Internal ID for database events
-                batch_id = item["batch_id"]
+                duration_ms = int(
+                    (time.monotonic() - save_started) * 1000
+                )
 
-                # Display label for logs
-                batch_label = item.get("batch_label", batch_id)
+                _log_scheduler(
+                    event="ST-SAVED",
+                    bot_id=item["bot_id"],
+                    source=batch_label,
+                    model=(
+                        f"q={storage_queue.qsize()} "
+                        f"saved={saved} "
+                        f"rejected={rejected} "
+                        f"ms={duration_ms}"
+                    ),
+                )
 
                 if saved:
                     try:
@@ -341,13 +377,32 @@ def _storage_worker(job_id, storage_queue, error_state):
                                 item["bot_id"], batch_id,
                             )
 
-        except Exception:
+                stage = "COMPLETED"
+
+        except Exception as exc:
             _increment_error(error_state)
+
+            _log_scheduler(
+                event="ST-ERROR",
+                bot_id="storage",
+                source=(
+                    item.get("batch_label", item.get("batch_id", "-"))
+                    if isinstance(item, dict)
+                    else "-"
+                ),
+                model=(
+                    f"stage={stage} "
+                    f"type={type(exc).__name__} "
+                    f"error={str(exc)[:300]}"
+                ),
+            )
+
             print("[STORAGE WORKER ERROR]")
             traceback.print_exc()
 
         finally:
             storage_queue.task_done()
+
 
 
 
@@ -1168,8 +1223,19 @@ def _bot_worker(
                 successful=True,
             )
 
+                
             if accepted:
                 storage_queue.put(save_item)
+
+                _log_scheduler(
+                    event="ST-ENQUEUE",
+                    bot_id=bot_id,
+                    source=save_item["batch_label"],
+                    model=(
+                        f"q={storage_queue.qsize()} "
+                        f"segments={len(save_item['translations'])}"
+                    ),
+                )
 
                 _queue_bot_event(
                     storage_queue,
@@ -1178,6 +1244,7 @@ def _bot_worker(
                     bot_id,
                     "BATCH_TRANSLATION_ACCEPTED",
                 )
+
             else:
                 _queue_bot_event(
                     storage_queue,
@@ -1391,8 +1458,16 @@ def _fisher_worker(
                 # From this point onward, the batch must never
                 # be released or translated again.
                 batch_completed = True
-
                 storage_queue.put(save_item)
+                _log_scheduler(
+                    event="ST-ENQUEUE",
+                    bot_id=consumer_id,
+                    source=save_item["batch_label"],
+                    model=(
+                        f"q={storage_queue.qsize()} "
+                        f"segments={len(save_item['translations'])}"
+                    ),
+                )
 
                 _queue_bot_event(
                     storage_queue,
@@ -1401,6 +1476,7 @@ def _fisher_worker(
                     consumer_id,
                     "BATCH_TRANSLATION_ACCEPTED",
                 )
+
 
                 # Publish the successful model into Fisher Pool.
                 # If the pool is full, wait without reprocessing
